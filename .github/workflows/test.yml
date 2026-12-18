@@ -1,0 +1,55 @@
+# Quick live check of the scanner on pull requests (does not publish anything).
+name: Test scanner
+
+on:
+  pull_request:
+    paths: ["scanner/**", "config.yaml", "requirements.txt", ".github/workflows/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
+      STOOQ_API_KEY: ${{ secrets.STOOQ_API_KEY }}
+      DATA_DIR: ${{ github.workspace }}/out/data
+      STORE_DIR: ${{ github.workspace }}/out/store
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Scan 60 stocks
+        run: python -m scanner stocks --limit 60 --no-alerts
+      - name: Scan top 100 crypto
+        run: python -m scanner crypto --no-alerts
+      - name: Summary
+        if: always()
+        run: |
+          python - <<'PY'
+          import json, os
+          for k in ("stocks", "crypto"):
+              p = os.path.join(os.environ["DATA_DIR"], f"{k}.json")
+              if not os.path.exists(p):
+                  print(k, "NO OUTPUT"); continue
+              d = json.load(open(p))
+              print(f"== {k}: {d['count']}/{d['universe']} scored, sources={d['sources']}")
+              print("   summary:", d["summary"])
+              print("   warnings:", d["warnings"])
+              print("   failures:", d["failures"][:40])
+              for a in d["assets"][:5]:
+                  print("   top:", a["sym"], a["score"], a["label"], a["src"], a["ck"])
+          PY
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: scan-output
+          path: ${{ github.workspace }}/out
+          retention-days: 7

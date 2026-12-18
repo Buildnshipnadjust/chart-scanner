@@ -1,0 +1,169 @@
+# Runs the market scanner on a schedule, saves results, and publishes the app to GitHub Pages.
+name: Market scan
+
+on:
+  schedule:
+    # Times are UTC. The US market closes 16:00 New York time = 20:00 UTC in summer, 21:00 UTC in winter.
+    # Both stock runs are scheduled; the scanner itself skips the one that is too early or already done,
+    # so stocks are scanned ~35 minutes after the close all year round.
+    - cron: "35 20 * * 1-5"   # stocks (summer time)
+    - cron: "35 21 * * 1-5"   # stocks (winter time)
+    - cron: "17 */4 * * *"    # crypto, every 4 hours
+  workflow_dispatch:          # the "Run workflow" button in the Actions tab
+    inputs:
+      scan:
+        description: "What to scan"
+        type: choice
+        options: [both, stocks, crypto, app-only]
+        default: both
+  push:
+    branches: [main]
+    paths: ["web/**"]         # republish the app when its files change
+
+permissions:
+  contents: write   # commit results
+  pages: write      # publish the app
+  id-token: write   # required by GitHub Pages
+  actions: write    # keep this scheduled workflow enabled
+
+concurrency:
+  group: market-scanner
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    outputs:
+      deploy: ${{ steps.done.outputs.deploy }}
+    env:
+      COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
+      STOOQ_API_KEY: ${{ secrets.STOOQ_API_KEY }}
+      NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      STORE_DIR: ${{ github.workspace }}/.store
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      - name: Decide what to run
+        id: plan
+        run: |
+          STOCKS=false; CRYPTO=false; IFDUE=""
+          case "${{ github.event_name }}" in
+            schedule)
+              if [ "${{ github.event.schedule }}" = "17 */4 * * *" ]; then CRYPTO=true; else STOCKS=true; IFDUE="--if-due"; fi ;;
+            workflow_dispatch)
+              case "${{ inputs.scan }}" in
+                both) STOCKS=true; CRYPTO=true ;;
+                stocks) STOCKS=true ;;
+                crypto) CRYPTO=true ;;
+              esac ;;
+          esac
+          echo "stocks=$STOCKS" >> "$GITHUB_OUTPUT"
+          echo "crypto=$CRYPTO" >> "$GITHUB_OUTPUT"
+          echo "ifdue=$IFDUE" >> "$GITHUB_OUTPUT"
+          echo "Plan: stocks=$STOCKS crypto=$CRYPTO $IFDUE"
+
+      - name: Load saved candles (the 'data' branch)
+        run: |
+          if git fetch --depth 1 origin data:refs/remotes/origin/data 2>/dev/null; then
+            git worktree add --detach .store origin/data
+          else
+            echo "No data branch yet - first run."
+            git worktree add --detach .store HEAD
+            git -C .store rm -rq --ignore-unmatch . && git -C .store clean -fdxq
+          fi
+
+      - name: Set up Python
+        if: steps.plan.outputs.stocks == 'true' || steps.plan.outputs.crypto == 'true'
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install packages
+        if: steps.plan.outputs.stocks == 'true' || steps.plan.outputs.crypto == 'true'
+        run: pip install -r requirements.txt
+
+      - name: Scan stocks
+        id: stocks
+        if: steps.plan.outputs.stocks == 'true'
+        continue-on-error: true
+        run: python -m scanner stocks ${{ steps.plan.outputs.ifdue }}
+
+      - name: Scan crypto
+        id: crypto
+        if: steps.plan.outputs.crypto == 'true'
+        continue-on-error: true
+        run: python -m scanner crypto
+
+      - name: Save results to the repository
+        if: steps.stocks.outputs.ran == 'true' || steps.crypto.outputs.ran == 'true'
+        run: |
+          git config user.name  "market-scanner-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # 1) Candles + state: a single-commit 'data' branch that is overwritten each run (keeps the repo small).
+          git -C .store checkout -q --orphan data-tmp
+          git -C .store add -A
+          git -C .store commit -qm "Candle data $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -q -f origin "$(git -C .store rev-parse HEAD):refs/heads/data"
+          # 2) Results JSON on main (also counts as repository activity).
+          git add data/
+          if git diff --cached --quiet; then echo "No result changes"; exit 0; fi
+          git commit -qm "Scan results $(date -u +%Y-%m-%dT%H:%MZ)"
+          for i in 1 2 3 4; do
+            git pull -q --rebase origin "${GITHUB_REF_NAME}" && git push -q origin "HEAD:${GITHUB_REF_NAME}" && break
+            sleep $((i * 5))
+          done
+
+      - name: Build the app
+        id: done
+        if: always()
+        run: |
+          if [ "${{ steps.stocks.outputs.ran }}" = "true" ] || [ "${{ steps.crypto.outputs.ran }}" = "true" ] \
+             || [ "${{ github.event_name }}" = "push" ] || [ "${{ inputs.scan }}" = "app-only" ]; then
+            rm -rf _site && mkdir -p _site/data
+            cp -r web/* _site/
+            cp data/*.json _site/data/ 2>/dev/null || true
+            [ -d .store/candles ] && cp -r .store/candles _site/data/ || true
+            touch _site/.nojekyll
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Nothing new to publish."
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Package the app
+        if: steps.done.outputs.deploy == 'true'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+      - name: Keep this schedule switched on
+        # GitHub disables schedules after 60 days without repository activity. Every scan commits,
+        # which counts as activity; this call is an extra safety net.
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/scan.yml/enable" --silent || true
+
+      - name: Report scan problems
+        if: steps.stocks.outcome == 'failure' || steps.crypto.outcome == 'failure'
+        run: |
+          echo "::warning::A scan reported a problem. Open the step logs above for details. The app keeps showing the last good results."
+
+  deploy:
+    needs: scan
+    if: needs.scan.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
