@@ -43,6 +43,19 @@ momentum:
   macd_cross_lookback_days: 3
   macd_position_points: 5         # MACD above (+) / below (-) signal line, no fresh cross
 
+# ---------------- DIVERGENCES (price vs RSI) ----------------
+# Regular bullish: price makes a LOWER low but RSI makes a HIGHER low (selling is fading).
+# Hidden bullish:  price makes a HIGHER low but RSI makes a LOWER low (uptrend likely continues).
+# Bearish versions are the mirror image on swing highs.
+divergence:
+  pivot_window: 3                 # a swing low/high must be the lowest/highest of 3 days on each side
+  lookback_days: 60               # look for the earlier swing within the last 60 days
+  max_age_days: 10                # the latest swing must be at most 10 days old
+  min_separation_days: 5          # the two swings must be at least 5 days apart
+  min_rsi_difference: 2           # RSI must differ by at least 2 points between the swings
+  regular_points: 15
+  hidden_points: 10
+
 # ---------------- BREAKOUTS ----------------
 breakouts:
   short_window: 20
