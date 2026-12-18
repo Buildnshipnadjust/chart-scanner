@@ -26,7 +26,14 @@ NAME_PATTERNS = re.compile(r"\b(wrapped|bridged|staked|restaked|liquid staking|t
 KRAKEN_ALIASES = {"XBT": "BTC", "XDG": "DOGE"}
 
 
+GOOD_HISTORY = 210  # days of candles needed for the 200-day average
+
+
 class BudgetExceeded(RuntimeError):
+    pass
+
+
+class _UseShort(Exception):
     pass
 
 
@@ -208,11 +215,15 @@ def fetch_all(coins: list[dict], cg: CoinGecko, cfg: dict, state: dict, failures
         cid, sym, ref = c["id"], c["symbol"].upper(), c.get("current_price")
         errors = []
         df = None
+        short = None  # exchange candles with a short history, used if nothing better exists
         if sym in kraken:
             try:
                 d = _kraken_ohlc(kraken[sym])
                 if _price_ok(d, ref, max_pct):
                     df, src = d, "kraken"
+                    if len(d) < GOOD_HISTORY:
+                        short, df = (d, "kraken"), None
+                        errors.append(f"Kraken has only {len(d)} days")
                 else:
                     errors.append("Kraken price mismatch")
             except Exception as exc:  # noqa: BLE001
@@ -223,6 +234,11 @@ def fetch_all(coins: list[dict], cg: CoinGecko, cfg: dict, state: dict, failures
                 d = _coinbase_ohlc(coinbase[sym], hist)
                 if _price_ok(d, ref, max_pct):
                     df, src = d, "coinbase"
+                    if len(d) < GOOD_HISTORY:
+                        if short is None or len(d) > len(short[0]):
+                            short = (d, "coinbase")
+                        df = None
+                        errors.append(f"Coinbase has only {len(d)} days")
                 else:
                     errors.append("Coinbase price mismatch")
             except Exception as exc:  # noqa: BLE001
@@ -232,6 +248,7 @@ def fetch_all(coins: list[dict], cg: CoinGecko, cfg: dict, state: dict, failures
             out[cid] = (df, "candle", src, False)
             stats[src] += 1
             write_json(candle_path("crypto", cid), df_to_candles(df, "candle", src))
+            log.info("%s: %s candles (%d days)", sym, src, len(df))
             continue
 
         # CoinGecko fallback (close-only line data). Full refresh at most once per day per coin.
@@ -248,15 +265,30 @@ def fetch_all(coins: list[dict], cg: CoinGecko, cfg: dict, state: dict, failures
             else:
                 d = _coingecko_line(cg, cid, hist)
             d = clean_ohlcv(d, hist)
+            if short is not None and len(short[0]) >= len(d) - 5:
+                # CoinGecko has no more history than the exchange: prefer real candles.
+                raise _UseShort()
             out[cid] = (d, "line", "coingecko", False)
             stats["coingecko"] += 1
             obj = df_to_candles(d, "line", "coingecko")
             if fresh_today:
                 obj["updated"] = cached_obj["updated"]
             write_json(candle_path("crypto", cid), obj)
+            log.info("%s: CoinGecko line (%d days)%s", sym, len(d), f" [{'; '.join(errors)}]" if errors else "")
             continue
+        except _UseShort:
+            pass
         except Exception as exc:  # noqa: BLE001
             errors.append(f"CoinGecko: {exc}")
+
+        if short is not None:
+            d, src = short
+            d = clean_ohlcv(d, hist)
+            out[cid] = (d, "candle", src, False)
+            stats[src] += 1
+            write_json(candle_path("crypto", cid), df_to_candles(d, "candle", src))
+            log.info("%s: %s candles (%d days)", sym, src, len(d))
+            continue
 
         if cached is not None:
             out[cid] = (cached, (cached_obj or {}).get("kind", "candle"), "cache", True)
