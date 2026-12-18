@@ -50,9 +50,12 @@ momentum:
 divergence:
   pivot_window: 3                 # a swing low/high must be the lowest/highest of 3 days on each side
   lookback_days: 60               # look for the earlier swing within the last 60 days
-  max_age_days: 10                # the latest swing must be at most 10 days old
+  max_age_days: 5                 # the latest swing must be at most 5 days old (fresh signals only)
   min_separation_days: 5          # the two swings must be at least 5 days apart
-  min_rsi_difference: 2           # RSI must differ by at least 2 points between the swings
+  min_rsi_difference: 3           # RSI must differ by at least 3 points between the swings
+  regular_bull_max_rsi: 40        # regular bullish: the first RSI low must be below 40 (near oversold)
+  regular_bear_min_rsi: 60        # regular bearish: the first RSI high must be above 60 (near overbought)
+  hidden_needs_trend: true        # hidden bullish only above the 200-day average, hidden bearish only below it
   regular_points: 15
   hidden_points: 10
 
@@ -80,7 +83,7 @@ volatility:
 
 # ---------------- DATA ----------------
 data:
-  history_days: 365
+  history_days: 730               # 2 years of daily candles (needed for weekly/monthly charts)
   min_bars: 60                    # assets with fewer daily candles are skipped
   stocks:
     batch_size: 50                # tickers per Yahoo download request

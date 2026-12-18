@@ -110,7 +110,8 @@ def fetch_all(symbols: list[str], cfg: dict, failures: list, stats: dict) -> dic
     today = pd.Timestamp(now_utc().date())
     for s in symbols:
         df = candles_to_df(read_json(candle_path("stocks", s)))
-        if df is not None and len(df) >= 200 and (today - df.index[-1]).days <= 20:
+        long_enough = df is not None and (df.index[0] <= today - pd.Timedelta(days=hist_days - 30))
+        if df is not None and long_enough and (today - df.index[-1]).days <= 20:
             cached[s] = df
             incremental.append(s)
         else:
@@ -167,7 +168,8 @@ def fetch_all(symbols: list[str], cfg: dict, failures: list, stats: dict) -> dic
         results[s] = (clean_ohlcv(merged, hist_days), "yahoo", False)
 
     full_list = full + refetch
-    full_data = run_batches(full_list, "1y") if full_list else {}
+    full_period = "2y" if hist_days > 365 else "1y"
+    full_data = run_batches(full_list, full_period) if full_list else {}
     for s in full_list:
         if s in full_data:
             results[s] = (clean_ohlcv(full_data[s], hist_days), "yahoo", False)

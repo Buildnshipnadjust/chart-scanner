@@ -136,7 +136,8 @@ def evaluate(df: pd.DataFrame, cfg: dict) -> dict:
     # ---------------- Divergences ----------------
     if "divergence" in cfg:
         rsi_series = ind.rsi(close, m["rsi_period"])
-        signals.extend(_divergences(df, rsi_series, cfg["divergence"]))
+        trend_up = None if np.isnan(s) else bool(last > s)
+        signals.extend(_divergences(df, rsi_series, cfg["divergence"], trend_up))
 
     # ---------------- Breakouts ----------------
     b = cfg["breakouts"]
@@ -232,7 +233,7 @@ def _pivots(series: pd.Series, k: int, kind: str) -> list[int]:
     return out
 
 
-def _divergences(df: pd.DataFrame, rsi_s: pd.Series, dc: dict) -> list[dict]:
+def _divergences(df: pd.DataFrame, rsi_s: pd.Series, dc: dict, trend_up: bool | None = None) -> list[dict]:
     n = len(df)
     k = dc["pivot_window"]
     start = max(0, n - dc["lookback_days"] - 1)
@@ -253,16 +254,18 @@ def _divergences(df: pd.DataFrame, rsi_s: pd.Series, dc: dict) -> list[dict]:
             dp, dr = price[p2] - price[p1], rsi_v[p2] - rsi_v[p1]
             if abs(dr) < dc["min_rsi_difference"]:
                 continue
-            if kind == "low" and dp < 0 < dr:
+            needs = dc.get("hidden_needs_trend", True)
+            hid_bull_ok, hid_bear_ok = (not needs or trend_up is True), (not needs or trend_up is False)
+            if kind == "low" and dp < 0 < dr and rsi_v[p1] <= dc.get("regular_bull_max_rsi", 100):
                 found = ("bull_div", dc["regular_points"], "Bullish RSI divergence: price made a lower low but RSI made a "
                          "higher low. Selling pressure is fading and a reversal up is possible.")
-            elif kind == "low" and dp > 0 > dr:
+            elif kind == "low" and dp > 0 > dr and hid_bull_ok:
                 found = ("hidden_bull_div", dc["hidden_points"], "Hidden bullish divergence: price made a higher low "
                          "while RSI made a lower low. The uptrend is likely to continue.")
-            elif kind == "high" and dp > 0 > dr:
+            elif kind == "high" and dp > 0 > dr and rsi_v[p1] >= dc.get("regular_bear_min_rsi", 0):
                 found = ("bear_div", -dc["regular_points"], "Bearish RSI divergence: price made a higher high but RSI "
                          "made a lower high. Buying pressure is fading and a reversal down is possible.")
-            elif kind == "high" and dp < 0 < dr:
+            elif kind == "high" and dp < 0 < dr and hid_bear_ok:
                 found = ("hidden_bear_div", -dc["hidden_points"], "Hidden bearish divergence: price made a lower high "
                          "while RSI made a higher high. The downtrend is likely to continue.")
             if found:
