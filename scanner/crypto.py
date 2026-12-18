@@ -72,6 +72,8 @@ def _is_excluded(c: dict, excluded_ids: set, extra: set) -> bool:
     price = c.get("current_price") or 0
     if "usd" in sym and 0.97 <= price <= 1.03:
         return True
+    if sym.startswith("eur") or re.search(r"\beuro\b", name, re.I):  # euro stablecoins
+        return True
     # Pegged assets (euro stablecoins, tokenized loans/treasuries) barely move: skip them.
     ch = [c.get(k) for k in ("price_change_percentage_24h_in_currency", "price_change_percentage_7d_in_currency",
                              "price_change_percentage_30d_in_currency")]
