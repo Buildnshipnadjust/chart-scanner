@@ -35,8 +35,11 @@ def stocks_due(prev: dict | None) -> tuple[bool, str]:
         return False, "weekend in New York"
     if (ny.hour, ny.minute) < (16, 20):
         return False, f"market not closed yet (New York time {ny:%H:%M})"
-    if prev and prev.get("scan_date") == ny.strftime("%Y-%m-%d"):
-        return False, "already scanned today"
+    if prev and prev.get("scan_date") == ny.strftime("%Y-%m-%d") and prev.get("generated_at"):
+        last = datetime.fromisoformat(prev["generated_at"].replace("Z", "+00:00")).astimezone(NY)
+        # A manual run during market hours doesn't count: today's final candle came after it.
+        if (last.hour, last.minute) >= (16, 20):
+            return False, "already scanned after today's close"
     return True, "due"
 
 
