@@ -1,6 +1,6 @@
 /* Service worker: app shell cached for instant start; scan data always fetched fresh when online. */
-const VERSION = 'scanner-v4';
-const SHELL = ['./', 'index.html', 'style.css?v=4', 'app.js?v=4', 'manifest.webmanifest',
+const VERSION = 'scanner-v5';
+const SHELL = ['./', 'index.html', 'style.css?v=5', 'app.js?v=5', 'manifest.webmanifest',
   'lib/lightweight-charts.standalone.production.js', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {

@@ -98,7 +98,7 @@ def build(kind: str, assets_in: list[dict], cfg: dict, state: dict, prev: dict |
             "prev_score": p["score"] if p else None, "prev_label": p["label"] if p else None,
             "base_label": base_label,
             "sig": res["signals"], "new": new_today, "gone": gone_today,
-            "val": res["values"], "ck": a["ck"], "src": a["src"], "stale": a["stale"],
+            "val": res["values"], "setup": res.get("setup"), "ck": a["ck"], "src": a["src"], "stale": a["stale"],
             "bar": df.index[-1].strftime("%Y-%m-%d"),
             "cf": f"data/candles/{kind}/{safe_name(a['key'])}.json",
         }

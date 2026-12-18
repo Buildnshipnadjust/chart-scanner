@@ -154,3 +154,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .btn-primary { background: #d97757; color: #fff; border: 0; }
 .btn-secondary { background: var(--bg3); border: 1px solid var(--line); }
 .ask-note { font-size: 12.5px; color: var(--fg2); margin-top: 8px; min-height: 1em; }
+.setup-tag { font-size: 10px; font-weight: 700; margin-left: 6px; padding: 1px 5px; border-radius: 4px; vertical-align: 1px; color: #fff; }
+.setup-tag.bull { background: #15803d; } .setup-tag.bear { background: #b91c1c; }
+.setup-card.bull { border-color: #15803d; } .setup-card.bear { border-color: #b91c1c; }
+.setup-card p { margin: 4px 0; font-size: 14px; }
+.setup-card .tg-title { margin-top: 8px; color: var(--fg2); font-size: 13px; }
+.targets { margin: 4px 0 0; padding-left: 18px; font-size: 14px; }

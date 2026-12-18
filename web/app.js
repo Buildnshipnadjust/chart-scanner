@@ -17,6 +17,8 @@
     bb_breakout_up: 'Squeeze breakout up', bb_breakout_down: 'Squeeze breakout down', bb_squeeze: 'Bollinger squeeze',
     bull_div: 'Bullish divergence', hidden_bull_div: 'Hidden bullish divergence',
     bear_div: 'Bearish divergence', hidden_bear_div: 'Hidden bearish divergence',
+    hs_forming: 'Head & shoulders forming', hs_breakdown: 'Head & shoulders breakdown',
+    inv_hs_forming: 'Inverse H&S forming', inv_hs_breakout: 'Inverse H&S breakout',
   };
   const shortName = (id) => SHORT[id] || id.replace(/^high_(\d+)$/, 'New $1-day high').replace(/^low_(\d+)$/, 'New $1-day low');
 
@@ -39,6 +41,7 @@
     return '$' + p.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
   }
   const fmtPct = (c) => (c == null ? '' : (c >= 0 ? '+' : '') + c.toFixed(2) + '%');
+  const setupDir = (a) => (a.setup ? a.setup.dir : null);
   const hasDiv = (a) => (a.sig || []).some((s) => s.cat === 'Divergence');
   const isNew = (a) => (a.new && a.new.length) || (a.base_label && a.base_label !== a.label);
 
@@ -100,7 +103,7 @@
     const base = d.assets.filter((a) => state.tab !== 'stocks' || !state.sector || a.sector === state.sector);
     document.querySelectorAll('.chip').forEach((c) => {
       const f = c.dataset.filter;
-      const n = f === 'all' ? base.length : f === 'new' ? base.filter(isNew).length : f === 'div' ? base.filter(hasDiv).length : base.filter((a) => a.label === f).length;
+      const n = f === 'all' ? base.length : f === 'new' ? base.filter(isNew).length : f === 'div' ? base.filter(hasDiv).length : f === 'bullsetup' ? base.filter((a) => setupDir(a) === 'bull').length : f === 'bearsetup' ? base.filter((a) => setupDir(a) === 'bear').length : base.filter((a) => a.label === f).length;
       c.classList.toggle('active', f === state.filter);
       let span = c.querySelector('.count');
       if (!span) { span = document.createElement('span'); span.className = 'count'; c.appendChild(span); }
@@ -119,6 +122,8 @@
     let rows = base;
     if (state.filter === 'new') rows = rows.filter(isNew);
     else if (state.filter === 'div') rows = rows.filter(hasDiv);
+    else if (state.filter === 'bullsetup') rows = rows.filter((a) => setupDir(a) === 'bull');
+    else if (state.filter === 'bearsetup') rows = rows.filter((a) => setupDir(a) === 'bear');
     else if (state.filter !== 'all') rows = rows.filter((a) => a.label === state.filter);
     if (q) rows = rows.filter((a) => a.sym.toLowerCase().includes(q) || (a.name || '').toLowerCase().includes(q));
 
@@ -142,7 +147,7 @@
     const img = a.img ? `<img src="${esc(a.img)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '';
     return `<li class="row" data-key="${esc(a.key)}">
       <div class="left">${img}<div class="names">
-        <div class="sym">${esc(a.sym)}${isNew(a) ? '<span class="dot" title="New signal today"></span>' : ''}${a.stale ? '<span class="stale-tag">old data</span>' : ''}</div>
+        <div class="sym">${esc(a.sym)}${isNew(a) ? '<span class="dot" title="New signal today"></span>' : ''}${a.stale ? '<span class="stale-tag">old data</span>' : ''}${a.setup ? `<span class="setup-tag ${a.setup.dir}">${a.setup.dir === 'bull' ? '▲' : '▼'} setup</span>` : ''}</div>
         <div class="${showNew ? 'newtxt' : 'name'}">${esc(showNew ? 'New: ' + newList.join(', ') : a.name)}</div>
       </div></div>
       <div class="px"><div class="p">${fmtPrice(a.price)}</div><div class="c ${a.chg >= 0 ? 'up' : 'down'}">${fmtPct(a.chg)}</div></div>
@@ -176,6 +181,21 @@
     $('dLabel').textContent = a.label;
     $('dLabel').style.background = LCOLOR[cls];
 
+    // setup
+    const su = a.setup;
+    if (su) {
+      const bull = su.dir === 'bull';
+      const names = su.ids.map((i) => esc(shortName(i))).join(', ');
+      const tg = (su.targets || []).map((t) => `<li>${esc(t.label)}: <b>${fmtPrice(t.v)}</b> <span class="${t.pct >= 0 ? 'up' : 'down'}">(${t.pct > 0 ? '+' : ''}${t.pct}%)</span></li>`).join('');
+      $('dSetup').innerHTML = `<h3 class="${bull ? 'up' : 'down'}">${bull ? '▲ Bullish setup' : '▼ Bearish setup'}</h3>
+        <p>${names}.${su.against_trend ? (bull ? ' The overall trend is still down, so this is a <b>bounce / reversal</b> setup: it goes against the trend and carries more risk.' : ' The overall trend is still up, so this is a <b>pullback / reversal</b> setup against the trend.') : ' It agrees with the overall trend.'}</p>
+        ${tg ? `<p class="tg-title">${bull ? 'Possible upside levels' : 'Possible downside levels'}:</p><ul class="targets">${tg}</ul>` : ''}`;
+      $('dSetup').className = 'card setup-card ' + su.dir;
+    } else {
+      $('dSetup').innerHTML = '';
+      $('dSetup').className = 'card';
+    }
+
     // changes
     const parts = [];
     if (a.base_label && a.base_label !== a.label) parts.push(`<p><b>Label changed:</b> ${esc(a.base_label)} → ${esc(a.label)}</p>`);
@@ -189,7 +209,7 @@
 
     // signals, split into bullish / bearish / watch
     const sigs = [...a.sig].sort((x, y) => Math.abs(y.pts) - Math.abs(x.pts));
-    const DRAWN = { mark: 1, level: 1, bb: 1, div: 1 };
+    const DRAWN = { mark: 1, level: 1, bb: 1, div: 1, hs: 1 };
     const li = (s) => {
       const ico = s.pts > 0 ? '<span class="ico up">▲</span>' : s.pts < 0 ? '<span class="ico down">▼</span>' : '<span class="ico">•</span>';
       const isN = (a.new || []).includes(s.id) ? '<span class="newtag">NEW</span>' : '';
@@ -433,6 +453,17 @@
           bandsDrawn = true;
         }
         mainMarks.push({ time: g.d, position: s.pts < 0 ? 'aboveBar' : 'belowBar', color, shape: s.pts > 0 ? 'arrowUp' : s.pts < 0 ? 'arrowDown' : 'circle', text: g.label });
+      } else if (g.t === 'hs' && dateOk(g.pts[0][0])) {
+        chart.addSeries(LC.LineSeries, Object.assign({ color, lineWidth: 2, priceFormat }, quiet)).setData(g.pts.map(([t, v]) => ({ time: t, value: v })));
+        chart.addSeries(LC.LineSeries, Object.assign({ color, lineWidth: 2, lineStyle: LC.LineStyle.Dashed, priceFormat }, quiet))
+          .setData(g.neck.map(([t, v]) => ({ time: t, value: v })));
+        const top = !g.inverse;
+        [['LS', 0], ['H', 2], ['RS', 4]].forEach(([txt, k]) => mainMarks.push({ time: g.pts[k][0], position: top ? 'aboveBar' : 'belowBar', color, shape: 'circle', text: txt }));
+        if (g.target != null) {
+          const from = c.d[Math.max(0, c.d.length - 15)];
+          chart.addSeries(LC.LineSeries, Object.assign({ color, lineWidth: 1, lineStyle: LC.LineStyle.SparseDotted, priceFormat, title: 'Target' }, quiet))
+            .setData([{ time: from, value: g.target }, { time: c.d[c.d.length - 1], value: g.target }]);
+        }
       } else if (g.t === 'div' && dateOk(g.p[0][0])) {
         const lineOpt = Object.assign({ color, lineWidth: 3 }, quiet);
         chart.addSeries(LC.LineSeries, Object.assign({ priceFormat }, lineOpt)).setData(g.p.map(([t, v]) => ({ time: t, value: v })));
@@ -489,6 +520,10 @@
       lines.push(`Last ${closes.length} daily closes (${c.d[from]} to ${c.d[n - 1]}): ${closes.join(', ')}.`);
       const yr = c.c.slice(Math.max(0, n - 252));
       lines.push(`52-week range: ${fmtPrice(Math.min(...yr))} to ${fmtPrice(Math.max(...yr))}.`);
+    }
+    if (a.setup) {
+      const t = (a.setup.targets || []).map((x) => `${x.label} ${fmtPrice(x.v)} (${x.pct > 0 ? '+' : ''}${x.pct}%)`).join('; ');
+      lines.push(`The scanner flags a ${a.setup.dir === 'bull' ? 'bullish' : 'bearish'} setup (${a.setup.ids.map(shortName).join(', ')})${a.setup.against_trend ? ' that goes against the main trend' : ''}.` + (t ? ` Levels: ${t}.` : ''));
     }
     lines.push('');
     lines.push(`In plain language, explain exactly why this chart looks ${a.score >= 0 ? 'bullish' : 'bearish'} (or not), which of these signals matter most and why, ` +

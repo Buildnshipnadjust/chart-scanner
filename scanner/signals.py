@@ -203,6 +203,10 @@ def evaluate(df: pd.DataFrame, cfg: dict) -> dict:
                                 "Bollinger squeeze: volatility is unusually low. A big move often follows (direction unknown).",
                                 {"t": "bb", "d": day(0), "label": "Squeeze"}))
 
+    # ---------------- Chart patterns ----------------
+    if "patterns" in cfg:
+        signals.extend(_head_shoulders(df, cfg["patterns"]))
+
     raw = sum(s["pts"] for s in signals)
     score = max(-100.0, min(100.0, raw * cfg["scoring"]["multiplier"]))
     score = round(score)
@@ -211,6 +215,7 @@ def evaluate(df: pd.DataFrame, cfg: dict) -> dict:
         "label": label_for(score, cfg),
         "signals": signals,
         "values": values,
+        "setup": _setup(signals, last, values, cfg),
     }
 
 
@@ -218,17 +223,27 @@ def _ago(i: int) -> str:
     return "today" if i == 0 else ("1 day ago" if i == 1 else f"{i} days ago")
 
 
-def _pivots(series: pd.Series, k: int, kind: str) -> list[int]:
-    """Positions of confirmed swing lows ("low") or highs ("high"): extreme of k bars on each side."""
+def _pivots(series: pd.Series, k: int, kind: str, min_right: int | None = None, bounce_pct: float = 0.0,
+            close: np.ndarray | None = None) -> list[int]:
+    """Positions of swing lows ("low") or highs ("high"): the extreme of k bars on the left and k bars on the
+    right. The newest swings may have fewer bars on the right (at least `min_right`), so a bounce that
+    started yesterday is not missed."""
     v = series.to_numpy(dtype=float)
+    n = len(v)
+    min_right = k if min_right is None else min_right
     out = []
-    for i in range(k, len(v) - k):
-        win = v[i - k:i + k + 1]
+    for i in range(k, n - min_right):
         if np.isnan(v[i]):
             continue
-        if kind == "low" and v[i] == np.nanmin(win) and v[i] < v[i - 1]:
-            out.append(i)
-        elif kind == "high" and v[i] == np.nanmax(win) and v[i] > v[i - 1]:
+        win = v[i - k:min(n, i + k + 1)]
+        ok = (kind == "low" and v[i] == np.nanmin(win) and v[i] < v[i - 1]) or \
+             (kind == "high" and v[i] == np.nanmax(win) and v[i] > v[i - 1])
+        if ok and n - 1 - i < k and bounce_pct and close is not None:
+            # Not fully confirmed yet: price must already have moved away from the swing.
+            after = close[i + 1:]
+            move = (after.max() / v[i] - 1) if kind == "low" else (1 - after.min() / v[i])
+            ok = move * 100 >= bounce_pct
+        if ok:
             out.append(i)
     return out
 
@@ -241,7 +256,8 @@ def _divergences(df: pd.DataFrame, rsi_s: pd.Series, dc: dict, trend_up: bool | 
     out: list[dict] = []
     for kind, col in (("low", "low"), ("high", "high")):
         price = df[col].to_numpy(dtype=float)
-        piv = [i for i in _pivots(df[col], k, kind) if i >= start]
+        piv = [i for i in _pivots(df[col], k, kind, dc.get("confirm_bars", 1), dc.get("early_bounce_pct", 3),
+                                  df["close"].to_numpy(dtype=float)) if i >= start]
         if len(piv) < 2:
             continue
         p2 = piv[-1]
@@ -275,4 +291,134 @@ def _divergences(df: pd.DataFrame, rsi_s: pd.Series, dc: dict, trend_up: bool | 
                         "r": [[d1, _r(rsi_v[p1], 2)], [d2, _r(rsi_v[p2], 2)]]}
                 out.append(_sig(found[0], "Divergence", found[1], found[2], draw))
                 break
+    return out
+
+
+# Signals that mark a possible trade entry (reversal or breakout), shown as "setups" even when the
+# overall trend score points the other way.
+BULL_SETUPS = {"bull_div", "hidden_bull_div", "inv_hs_breakout", "inv_hs_forming", "rsi_oversold",
+               "bb_breakout_up", "golden_cross", "macd_bull_cross", "high_55"}
+BEAR_SETUPS = {"bear_div", "hidden_bear_div", "hs_breakdown", "hs_forming", "rsi_overbought",
+               "bb_breakout_down", "death_cross", "macd_bear_cross", "low_55"}
+STRONG = {"bull_div", "hidden_bull_div", "inv_hs_breakout", "inv_hs_forming",
+          "bear_div", "hidden_bear_div", "hs_breakdown", "hs_forming", "bb_breakout_up", "bb_breakout_down"}
+
+
+def _setup(signals: list[dict], last: float, values: dict, cfg: dict) -> dict | None:
+    ids = {x["id"] for x in signals}
+    bull = [i for i in ids if i in BULL_SETUPS]
+    bear = [i for i in ids if i in BEAR_SETUPS]
+    # A setup needs at least one pattern-type signal (divergence, H&S, squeeze breakout),
+    # or two of the lighter ones together.
+    def qualifies(lst):
+        return any(i in STRONG for i in lst) or len(lst) >= 2
+    bull = bull if qualifies(bull) else []
+    bear = bear if qualifies(bear) else []
+    if not bull and not bear:
+        return None
+    direction = "bull" if len(bull) >= len(bear) else "bear"
+    chosen = bull if direction == "bull" else bear
+    t = cfg["trend"]
+    targets = []
+    for key, n in (("sma_fast", t["sma_fast"]), ("sma_slow", t["sma_slow"])):
+        v = values.get(key)
+        if v is None:
+            continue
+        if (direction == "bull" and v > last) or (direction == "bear" and v < last):
+            targets.append({"label": f"{n}-day average", "v": v, "pct": _r((v / last - 1) * 100, 1)})
+    for x in signals:
+        g = x.get("draw") or {}
+        if x["id"] in chosen and g.get("target") is not None:
+            targets.append({"label": "Pattern target", "v": g["target"], "pct": _r((g["target"] / last - 1) * 100, 1)})
+    targets.sort(key=lambda z: abs(z["pct"] or 0))
+    against = (direction == "bull" and values.get("sma_slow") is not None and last < values["sma_slow"]) or \
+              (direction == "bear" and values.get("sma_slow") is not None and last > values["sma_slow"])
+    return {"dir": direction, "ids": sorted(chosen), "targets": targets, "against_trend": bool(against)}
+
+
+def _head_shoulders(df: pd.DataFrame, pc: dict) -> list[dict]:
+    """Head & shoulders (bearish) and inverse head & shoulders (bullish) on daily candles."""
+    out = []
+    n = len(df)
+    k = pc["pivot_window"]
+    start = max(0, n - pc["lookback_days"])
+    close = df["close"].to_numpy(dtype=float)
+    high = df["high"].to_numpy(dtype=float)
+    low = df["low"].to_numpy(dtype=float)
+    days = [d.strftime("%Y-%m-%d") for d in df.index]
+
+    for inverse in (False, True):
+        ext = low if inverse else high           # the shoulders/head
+        opp = high if inverse else low           # the neckline troughs/peaks
+        sign = -1 if inverse else 1               # flip comparisons for the inverse pattern
+        piv = [i for i in _pivots(df["low" if inverse else "high"], k, "low" if inverse else "high", 1,
+                                  pc.get("early_bounce_pct", 3), close) if i >= start]
+        found = None
+        for m in range(len(piv) - 1, 1, -1):
+            i, j, l = piv[m - 2], piv[m - 1], piv[m]
+            if n - 1 - l > pc["max_age_days"]:
+                break
+            if j - i < pc["min_spacing_days"] or l - j < pc["min_spacing_days"] or l - i > pc["max_width_days"]:
+                continue
+            L, H, R = ext[i], ext[j], ext[l]
+            # head must stick out beyond both shoulders
+            if sign * (H - L) < pc["min_head_pct"] / 100 * L or sign * (H - R) < pc["min_head_pct"] / 100 * R:
+                continue
+            if abs(L - R) / max(abs(L), abs(R)) * 100 > pc["shoulder_tolerance_pct"]:
+                continue
+            seg1, seg2 = opp[i + 1:j], opp[j + 1:l]
+            if not len(seg1) or not len(seg2):
+                continue
+            t1 = i + 1 + int(np.argmin(seg1) if not inverse else np.argmax(seg1))
+            t2 = j + 1 + int(np.argmin(seg2) if not inverse else np.argmax(seg2))
+            slope = (opp[t2] - opp[t1]) / (t2 - t1)
+            neck = lambda x: opp[t1] + (x - t1) * slope  # noqa: E731
+            # shoulders clearly beyond the neckline
+            if sign * (L - neck(i)) <= 0.01 * L or sign * (R - neck(l)) <= 0.01 * R:
+                continue
+            # a reversal pattern needs a trend into it
+            pre = i - pc["prior_trend_days"]
+            if pre >= 0 and sign * (L - close[pre]) <= 0:
+                continue
+            # invalid if price went beyond the head after the right shoulder
+            after = close[l + 1:]
+            if len(after) and np.any(sign * (after - H) > 0):
+                continue
+            brk = None
+            for x in range(l + 1, n):
+                if sign * (close[x] - neck(x)) < 0:
+                    brk = x
+                    break
+            if brk is not None and n - 1 - brk > pc["breakout_max_age_days"]:
+                continue
+            height = abs(H - neck(j))
+            target = neck(n - 1) - sign * height
+            found = (i, t1, j, t2, l, brk, target)
+            break
+        if not found:
+            continue
+        i, t1, j, t2, l, brk, target = found
+        neck_end = opp[t1] + (n - 1 - t1) * (opp[t2] - opp[t1]) / (t2 - t1)
+        draw = {"t": "hs", "inverse": inverse,
+                "pts": [[days[x], _r(v, 8)] for x, v in ((i, ext[i]), (t1, opp[t1]), (j, ext[j]), (t2, opp[t2]), (l, ext[l]))],
+                "neck": [[days[t1], _r(opp[t1], 8)], [days[n - 1], _r(neck_end, 8)]],
+                "target": _r(target, 8)}
+        if inverse:
+            if brk is not None:
+                out.append(_sig("inv_hs_breakout", "Pattern", pc["breakout_points"],
+                                f"Inverse head & shoulders breakout: price closed above the neckline ({_ago(n - 1 - brk)}). "
+                                f"Classic bottom pattern; measured target about {target:.2f}.", draw))
+            else:
+                out.append(_sig("inv_hs_forming", "Pattern", pc["forming_points"],
+                                "Inverse head & shoulders forming: a possible bottom. It confirms when price closes "
+                                f"above the neckline (now about {neck_end:.2f}).", draw))
+        else:
+            if brk is not None:
+                out.append(_sig("hs_breakdown", "Pattern", -pc["breakout_points"],
+                                f"Head & shoulders breakdown: price closed below the neckline ({_ago(n - 1 - brk)}). "
+                                f"Classic top pattern; measured target about {target:.2f}.", draw))
+            else:
+                out.append(_sig("hs_forming", "Pattern", -pc["forming_points"],
+                                "Head & shoulders forming: a possible top. It confirms when price closes "
+                                f"below the neckline (now about {neck_end:.2f}).", draw))
     return out

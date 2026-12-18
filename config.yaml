@@ -52,12 +52,30 @@ divergence:
   lookback_days: 60               # look for the earlier swing within the last 60 days
   max_age_days: 5                 # the latest swing must be at most 5 days old (fresh signals only)
   min_separation_days: 5          # the two swings must be at least 5 days apart
-  min_rsi_difference: 3           # RSI must differ by at least 3 points between the swings
+  confirm_bars: 1                 # the newest swing needs only 1 day after it (catches fresh bounces)...
+  early_bounce_pct: 4             # ...if price has already moved at least 4% away from it
+  min_rsi_difference: 5           # RSI must differ by at least 5 points between the swings
   regular_bull_max_rsi: 40        # regular bullish: the first RSI low must be below 40 (near oversold)
   regular_bear_min_rsi: 60        # regular bearish: the first RSI high must be above 60 (near overbought)
   hidden_needs_trend: true        # hidden bullish only above the 200-day average, hidden bearish only below it
   regular_points: 15
   hidden_points: 10
+
+# ---------------- CHART PATTERNS: head & shoulders ----------------
+# Head & shoulders = possible top (bearish). Inverse head & shoulders = possible bottom (bullish).
+patterns:
+  pivot_window: 4                 # swing points: extreme of 4 days on each side
+  lookback_days: 150              # search the last 150 days
+  max_age_days: 40                # the right shoulder must be at most 40 days old
+  min_spacing_days: 5             # at least 5 days between shoulder and head
+  early_bounce_pct: 4             # a fresh right shoulder counts once price moved 4% away from it
+  max_width_days: 120             # whole pattern at most 120 days wide
+  min_head_pct: 3                 # head at least 3% beyond each shoulder
+  shoulder_tolerance_pct: 8       # shoulders within 8% of each other
+  prior_trend_days: 20            # price must trend into the pattern over 20 days
+  breakout_max_age_days: 10       # a neckline break older than 10 days no longer counts
+  breakout_points: 20             # neckline broken
+  forming_points: 8               # pattern formed, neckline not yet broken
 
 # ---------------- BREAKOUTS ----------------
 breakouts:

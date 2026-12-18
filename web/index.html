@@ -9,7 +9,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="stylesheet" href="style.css?v=5">
   <script>
     // Apply the saved theme before first paint (no flash).
     (function () {
@@ -48,6 +48,8 @@
       <div class="chips" id="chips">
         <button class="chip" data-filter="all">All</button>
         <button class="chip new" data-filter="new">★ New today</button>
+        <button class="chip bullset" data-filter="bullsetup">▲ Bull setups</button>
+        <button class="chip bearset" data-filter="bearsetup">▼ Bear setups</button>
         <button class="chip" data-filter="div">⟋ Divergence</button>
         <button class="chip sb" data-filter="Strong Bullish">Strong Bull</button>
         <button class="chip b" data-filter="Bullish">Bullish</button>
@@ -61,7 +63,7 @@
       <footer class="foot">
         <div id="status"></div>
         <p class="nfa">⚠️ Not financial advice. Automated technical signals only; they can be wrong. Prices may be delayed.
-          App version 4. Charts by <a href="https://www.tradingview.com/lightweight-charts/" target="_blank" rel="noopener">TradingView Lightweight Charts</a>.</p>
+          App version 5. Charts by <a href="https://www.tradingview.com/lightweight-charts/" target="_blank" rel="noopener">TradingView Lightweight Charts</a>.</p>
       </footer>
     </main>
 
@@ -95,8 +97,10 @@
       <div id="chart" class="chart"></div>
       <div id="chartNote" class="chart-note"></div>
       <p class="chart-help">On the chart: arrows and labels mark crosses, breakouts and volume spikes; dashed lines are the broken 20/55-day levels;
-        thick lines connect the two swings of a divergence on both the price and the RSI panel. Green = bullish, red = bearish.
+        thick lines connect the two swings of a divergence on both the price and the RSI panel;
+        LS / H / RS mark a head &amp; shoulders with its neckline (dashed) and target (dotted). Green = bullish, red = bearish.
         Panels below the price: RSI (dashed lines at 70 and 30) and MACD.</p>
+      <div id="dSetup" class="card"></div>
       <div class="card ask-card">
         <h3>Ask Claude about this chart</h3>
         <p class="ask-text">Opens Claude (free account works) with this chart's signals, key numbers and recent prices already filled in,
@@ -129,6 +133,6 @@
   </div>
 
   <script src="lib/lightweight-charts.standalone.production.js" defer></script>
-  <script src="app.js?v=4" defer></script>
+  <script src="app.js?v=5" defer></script>
 </body>
 </html>
