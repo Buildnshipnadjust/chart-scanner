@@ -9,8 +9,11 @@ import pandas as pd
 from . import indicators as ind
 
 
-def _sig(sid: str, cat: str, pts: float, text: str) -> dict:
-    return {"id": sid, "cat": cat, "pts": round(float(pts), 1), "text": text}
+def _sig(sid: str, cat: str, pts: float, text: str, draw: dict | None = None) -> dict:
+    out = {"id": sid, "cat": cat, "pts": round(float(pts), 1), "text": text}
+    if draw:
+        out["draw"] = draw
+    return out
 
 
 def _r(x, nd=2):
@@ -45,6 +48,10 @@ def evaluate(df: pd.DataFrame, cfg: dict) -> dict:
     prev_close = float(close.iloc[-2]) if len(close) > 1 else last
     signals: list[dict] = []
     values: dict = {}
+    idx = df.index
+
+    def day(i: int) -> str:  # i = bars ago
+        return idx[-1 - i].strftime("%Y-%m-%d")
 
     # ---------------- Trend ----------------
     t = cfg["trend"]
@@ -55,28 +62,30 @@ def evaluate(df: pd.DataFrame, cfg: dict) -> dict:
     if not np.isnan(f):
         if last > f:
             signals.append(_sig("above_sma_fast", "Trend", t["price_vs_fast_points"],
-                                f"Price is above its {fast_n}-day average (short-term uptrend)."))
+                                f"Price is above its {fast_n}-day average (short-term uptrend).", {"t": "sma", "n": fast_n}))
         else:
             signals.append(_sig("below_sma_fast", "Trend", -t["price_vs_fast_points"],
-                                f"Price is below its {fast_n}-day average (short-term downtrend)."))
+                                f"Price is below its {fast_n}-day average (short-term downtrend).", {"t": "sma", "n": fast_n}))
     if not np.isnan(s):
         if last > s:
             signals.append(_sig("above_sma_slow", "Trend", t["price_vs_slow_points"],
-                                f"Price is above its {slow_n}-day average (long-term uptrend)."))
+                                f"Price is above its {slow_n}-day average (long-term uptrend).", {"t": "sma", "n": slow_n}))
         else:
             signals.append(_sig("below_sma_slow", "Trend", -t["price_vs_slow_points"],
-                                f"Price is below its {slow_n}-day average (long-term downtrend)."))
+                                f"Price is below its {slow_n}-day average (long-term downtrend).", {"t": "sma", "n": slow_n}))
     if not np.isnan(f) and not np.isnan(s):
         golden = ind.crossed_above(s_fast, s_slow, t["cross_lookback_days"])
         death = ind.crossed_below(s_fast, s_slow, t["cross_lookback_days"])
         if golden is not None:
             signals.append(_sig("golden_cross", "Trend", t["cross_points"],
                                 f"Golden cross: the {fast_n}-day average just crossed above the "
-                                f"{slow_n}-day average ({_ago(golden)}). Often the start of a longer uptrend."))
+                                f"{slow_n}-day average ({_ago(golden)}). Often the start of a longer uptrend.",
+                                {"t": "mark", "d": day(golden), "pane": "price", "label": "Golden cross"}))
         elif death is not None:
             signals.append(_sig("death_cross", "Trend", -t["cross_points"],
                                 f"Death cross: the {fast_n}-day average just crossed below the "
-                                f"{slow_n}-day average ({_ago(death)}). Often the start of a longer downtrend."))
+                                f"{slow_n}-day average ({_ago(death)}). Often the start of a longer downtrend.",
+                                {"t": "mark", "d": day(death), "pane": "price", "label": "Death cross"}))
         elif f > s:
             signals.append(_sig("fast_above_slow", "Trend", t["fast_vs_slow_points"],
                                 f"The {fast_n}-day average is above the {slow_n}-day average (healthy uptrend)."))
@@ -91,10 +100,12 @@ def evaluate(df: pd.DataFrame, cfg: dict) -> dict:
     if not np.isnan(r):
         if r >= m["rsi_overbought"]:
             signals.append(_sig("rsi_overbought", "Momentum", -m["rsi_extreme_points"],
-                                f"RSI is {r:.0f}: overbought. The price rose fast and may pull back."))
+                                f"RSI is {r:.0f}: overbought. The price rose fast and may pull back.",
+                                {"t": "rsi", "level": m["rsi_overbought"]}))
         elif r <= m["rsi_oversold"]:
             signals.append(_sig("rsi_oversold", "Momentum", m["rsi_extreme_points"],
-                                f"RSI is {r:.0f}: oversold. The price fell fast and may bounce."))
+                                f"RSI is {r:.0f}: oversold. The price fell fast and may bounce.",
+                                {"t": "rsi", "level": m["rsi_oversold"]}))
         elif r >= 50:
             signals.append(_sig("rsi_bullish", "Momentum", m["rsi_bias_points"],
                                 f"RSI is {r:.0f}: buyers have the upper hand."))
@@ -109,16 +120,23 @@ def evaluate(df: pd.DataFrame, cfg: dict) -> dict:
         dn = ind.crossed_below(line, sig_line, m["macd_cross_lookback_days"])
         if up is not None and (dn is None or up < dn):
             signals.append(_sig("macd_bull_cross", "Momentum", m["macd_cross_points"],
-                                f"MACD bullish crossover ({_ago(up)}): momentum is turning up."))
+                                f"MACD bullish crossover ({_ago(up)}): momentum is turning up.",
+                                {"t": "mark", "d": day(up), "pane": "macd", "label": "MACD cross"}))
         elif dn is not None:
             signals.append(_sig("macd_bear_cross", "Momentum", -m["macd_cross_points"],
-                                f"MACD bearish crossover ({_ago(dn)}): momentum is turning down."))
+                                f"MACD bearish crossover ({_ago(dn)}): momentum is turning down.",
+                                {"t": "mark", "d": day(dn), "pane": "macd", "label": "MACD cross"}))
         elif hist.iloc[-1] > 0:
             signals.append(_sig("macd_above", "Momentum", m["macd_position_points"],
                                 "MACD is above its signal line (positive momentum)."))
         else:
             signals.append(_sig("macd_below", "Momentum", -m["macd_position_points"],
                                 "MACD is below its signal line (negative momentum)."))
+
+    # ---------------- Divergences ----------------
+    if "divergence" in cfg:
+        rsi_series = ind.rsi(close, m["rsi_period"])
+        signals.extend(_divergences(df, rsi_series, cfg["divergence"]))
 
     # ---------------- Breakouts ----------------
     b = cfg["breakouts"]
@@ -133,11 +151,13 @@ def evaluate(df: pd.DataFrame, cfg: dict) -> dict:
             break
         if last > prior_high:
             signals.append(_sig(f"high_{n}", "Breakout", pts,
-                                f"New {n}-day high: price broke above its highest level of the last {n} days."))
+                                f"New {n}-day high: price broke above its highest level of the last {n} days.",
+                                {"t": "level", "v": _r(prior_high, 8), "from": day(n), "to": day(0), "label": f"{n}-day high"}))
             hit_long = key == "long"
         elif last < prior_low:
             signals.append(_sig(f"low_{n}", "Breakout", -pts,
-                                f"New {n}-day low: price fell below its lowest level of the last {n} days."))
+                                f"New {n}-day low: price fell below its lowest level of the last {n} days.",
+                                {"t": "level", "v": _r(prior_low, 8), "from": day(n), "to": day(0), "label": f"{n}-day low"}))
             hit_long = key == "long"
 
     # ---------------- Volume ----------------
@@ -150,10 +170,12 @@ def evaluate(df: pd.DataFrame, cfg: dict) -> dict:
         if ratio >= v["spike_ratio"]:
             if last >= prev_close:
                 signals.append(_sig("volume_spike_up", "Volume", v["spike_points"],
-                                    f"Volume is {ratio:.1f}x its {n}-day average on an up day: strong buying."))
+                                    f"Volume is {ratio:.1f}x its {n}-day average on an up day: strong buying.",
+                                    {"t": "mark", "d": day(0), "pane": "vol", "label": f"{ratio:.1f}x volume"}))
             else:
                 signals.append(_sig("volume_spike_down", "Volume", -v["spike_points"],
-                                    f"Volume is {ratio:.1f}x its {n}-day average on a down day: heavy selling."))
+                                    f"Volume is {ratio:.1f}x its {n}-day average on a down day: heavy selling.",
+                                    {"t": "mark", "d": day(0), "pane": "vol", "label": f"{ratio:.1f}x volume"}))
 
     # ---------------- Volatility ----------------
     bb = cfg["volatility"]
@@ -169,13 +191,16 @@ def evaluate(df: pd.DataFrame, cfg: dict) -> dict:
         values["squeeze"] = squeeze_now
         if squeeze_recent and last > upper.iloc[-1]:
             signals.append(_sig("bb_breakout_up", "Volatility", bb["breakout_points"],
-                                "Bollinger squeeze breakout UP: after a quiet period, price burst above the upper band."))
+                                "Bollinger squeeze breakout UP: after a quiet period, price burst above the upper band.",
+                                {"t": "bb", "d": day(0), "label": "Squeeze breakout"}))
         elif squeeze_recent and last < lower.iloc[-1]:
             signals.append(_sig("bb_breakout_down", "Volatility", -bb["breakout_points"],
-                                "Bollinger squeeze breakout DOWN: after a quiet period, price broke below the lower band."))
+                                "Bollinger squeeze breakout DOWN: after a quiet period, price broke below the lower band.",
+                                {"t": "bb", "d": day(0), "label": "Squeeze breakdown"}))
         elif squeeze_now:
             signals.append(_sig("bb_squeeze", "Volatility", 0,
-                                "Bollinger squeeze: volatility is unusually low. A big move often follows (direction unknown)."))
+                                "Bollinger squeeze: volatility is unusually low. A big move often follows (direction unknown).",
+                                {"t": "bb", "d": day(0), "label": "Squeeze"}))
 
     raw = sum(s["pts"] for s in signals)
     score = max(-100.0, min(100.0, raw * cfg["scoring"]["multiplier"]))
@@ -190,3 +215,61 @@ def evaluate(df: pd.DataFrame, cfg: dict) -> dict:
 
 def _ago(i: int) -> str:
     return "today" if i == 0 else ("1 day ago" if i == 1 else f"{i} days ago")
+
+
+def _pivots(series: pd.Series, k: int, kind: str) -> list[int]:
+    """Positions of confirmed swing lows ("low") or highs ("high"): extreme of k bars on each side."""
+    v = series.to_numpy(dtype=float)
+    out = []
+    for i in range(k, len(v) - k):
+        win = v[i - k:i + k + 1]
+        if np.isnan(v[i]):
+            continue
+        if kind == "low" and v[i] == np.nanmin(win) and v[i] < v[i - 1]:
+            out.append(i)
+        elif kind == "high" and v[i] == np.nanmax(win) and v[i] > v[i - 1]:
+            out.append(i)
+    return out
+
+
+def _divergences(df: pd.DataFrame, rsi_s: pd.Series, dc: dict) -> list[dict]:
+    n = len(df)
+    k = dc["pivot_window"]
+    start = max(0, n - dc["lookback_days"] - 1)
+    rsi_v = rsi_s.to_numpy(dtype=float)
+    out: list[dict] = []
+    for kind, col in (("low", "low"), ("high", "high")):
+        price = df[col].to_numpy(dtype=float)
+        piv = [i for i in _pivots(df[col], k, kind) if i >= start]
+        if len(piv) < 2:
+            continue
+        p2 = piv[-1]
+        if n - 1 - p2 > dc["max_age_days"] or np.isnan(rsi_v[p2]):
+            continue
+        found = None
+        for p1 in reversed(piv[:-1]):
+            if p2 - p1 < dc["min_separation_days"] or np.isnan(rsi_v[p1]):
+                continue
+            dp, dr = price[p2] - price[p1], rsi_v[p2] - rsi_v[p1]
+            if abs(dr) < dc["min_rsi_difference"]:
+                continue
+            if kind == "low" and dp < 0 < dr:
+                found = ("bull_div", dc["regular_points"], "Bullish RSI divergence: price made a lower low but RSI made a "
+                         "higher low. Selling pressure is fading and a reversal up is possible.")
+            elif kind == "low" and dp > 0 > dr:
+                found = ("hidden_bull_div", dc["hidden_points"], "Hidden bullish divergence: price made a higher low "
+                         "while RSI made a lower low. The uptrend is likely to continue.")
+            elif kind == "high" and dp > 0 > dr:
+                found = ("bear_div", -dc["regular_points"], "Bearish RSI divergence: price made a higher high but RSI "
+                         "made a lower high. Buying pressure is fading and a reversal down is possible.")
+            elif kind == "high" and dp < 0 < dr:
+                found = ("hidden_bear_div", -dc["hidden_points"], "Hidden bearish divergence: price made a lower high "
+                         "while RSI made a higher high. The downtrend is likely to continue.")
+            if found:
+                d1, d2 = df.index[p1].strftime("%Y-%m-%d"), df.index[p2].strftime("%Y-%m-%d")
+                draw = {"t": "div", "side": kind,
+                        "p": [[d1, _r(price[p1], 8)], [d2, _r(price[p2], 8)]],
+                        "r": [[d1, _r(rsi_v[p1], 2)], [d2, _r(rsi_v[p2], 2)]]}
+                out.append(_sig(found[0], "Divergence", found[1], found[2], draw))
+                break
+    return out

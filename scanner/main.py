@@ -103,7 +103,10 @@ def build(kind: str, assets_in: list[dict], cfg: dict, state: dict, prev: dict |
 
 
 def params(cfg: dict) -> dict:
-    return {"sma_fast": cfg["trend"]["sma_fast"], "sma_slow": cfg["trend"]["sma_slow"]}
+    m, v = cfg["momentum"], cfg["volatility"]
+    return {"sma_fast": cfg["trend"]["sma_fast"], "sma_slow": cfg["trend"]["sma_slow"],
+            "rsi": m["rsi_period"], "rsi_ob": m["rsi_overbought"], "rsi_os": m["rsi_oversold"],
+            "macd": [m["macd_fast"], m["macd_slow"], m["macd_signal"]], "bb": [v["bb_period"], v["bb_std"]]}
 
 
 def summarize(assets: list[dict]) -> dict:

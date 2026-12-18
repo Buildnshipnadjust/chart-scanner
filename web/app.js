@@ -15,6 +15,8 @@
     macd_above: 'MACD positive', macd_below: 'MACD negative',
     volume_spike_up: 'Volume spike up', volume_spike_down: 'Volume spike down',
     bb_breakout_up: 'Squeeze breakout up', bb_breakout_down: 'Squeeze breakout down', bb_squeeze: 'Bollinger squeeze',
+    bull_div: 'Bullish divergence', hidden_bull_div: 'Hidden bullish divergence',
+    bear_div: 'Bearish divergence', hidden_bear_div: 'Hidden bearish divergence',
   };
   const shortName = (id) => SHORT[id] || id.replace(/^high_(\d+)$/, 'New $1-day high').replace(/^low_(\d+)$/, 'New $1-day low');
 
@@ -180,13 +182,20 @@
     if (a.gone && a.gone.length) parts.push(`<p><b>No longer active:</b> ${a.gone.map((i) => esc(shortName(i))).join(', ')}</p>`);
     $('dChanges').innerHTML = parts.length ? '<h3>What changed</h3><div class="changes">' + parts.join('') + '</div>' : '';
 
-    // signals
+    // signals, split into bullish / bearish / watch
     const sigs = [...a.sig].sort((x, y) => Math.abs(y.pts) - Math.abs(x.pts));
-    $('dSignals').innerHTML = sigs.map((s) => {
+    const DRAWN = { mark: 1, level: 1, bb: 1, div: 1 };
+    const li = (s) => {
       const ico = s.pts > 0 ? '<span class="ico up">▲</span>' : s.pts < 0 ? '<span class="ico down">▼</span>' : '<span class="ico">•</span>';
       const isN = (a.new || []).includes(s.id) ? '<span class="newtag">NEW</span>' : '';
-      return `<li>${ico}<div><span class="cat">${esc(s.cat)}</span>${esc(s.text)}${isN}</div><span class="pts">${s.pts > 0 ? '+' : ''}${s.pts}</span></li>`;
-    }).join('') || '<li>No signals.</li>';
+      const onChart = s.draw && DRAWN[s.draw.t] ? '<span class="onchart">shown on chart</span>' : '';
+      return `<li>${ico}<div><span class="cat">${esc(s.cat)}</span>${esc(s.text)}${isN}${onChart}</div><span class="pts">${s.pts > 0 ? '+' : ''}${s.pts}</span></li>`;
+    };
+    const bull = sigs.filter((s) => s.pts > 0), bear = sigs.filter((s) => s.pts < 0), watch = sigs.filter((s) => s.pts === 0);
+    $('dBull').innerHTML = bull.map(li).join('') || '<li class="none">No bullish signals right now.</li>';
+    $('dBear').innerHTML = bear.map(li).join('') || '<li class="none">No bearish signals right now.</li>';
+    $('dWatch').innerHTML = watch.map(li).join('');
+    $('dWatchCard').hidden = !watch.length;
 
     // values
     const v = a.val || {};
@@ -228,6 +237,56 @@
     return out;
   }
 
+  // Same maths as the Python scanner (pandas ewm adjust=False), so lines match the signals.
+  function ewm(arr, alpha, minPeriods) {
+    const out = [];
+    let y = null, count = 0;
+    for (const x of arr) {
+      if (x == null || isNaN(x)) { out.push(null); continue; }
+      y = y == null ? x : (1 - alpha) * y + alpha * x;
+      count++;
+      out.push(count >= minPeriods ? y : null);
+    }
+    return out;
+  }
+
+  function rsiArr(close, n) {
+    const gain = [null], loss = [null];
+    for (let i = 1; i < close.length; i++) {
+      const d = close[i] - close[i - 1];
+      gain.push(Math.max(d, 0)); loss.push(Math.max(-d, 0));
+    }
+    const g = ewm(gain, 1 / n, n), l = ewm(loss, 1 / n, n);
+    return g.map((gv, i) => {
+      const lv = l[i];
+      if (gv == null || lv == null) return null;
+      if (lv === 0) return gv > 0 ? 100 : null;
+      return 100 - 100 / (1 + gv / lv);
+    });
+  }
+
+  function macdArr(close, f, s, sig) {
+    const ef = ewm(close, 2 / (f + 1), f), es = ewm(close, 2 / (s + 1), s);
+    const line = ef.map((v, i) => (v == null || es[i] == null ? null : v - es[i]));
+    const signal = ewm(line, 2 / (sig + 1), sig);
+    return { line, signal, hist: line.map((v, i) => (v == null || signal[i] == null ? null : v - signal[i])) };
+  }
+
+  function bbArr(close, n, k) {
+    const mid = smaArr(close, n);
+    const up = [], lo = [];
+    for (let i = 0; i < close.length; i++) {
+      if (mid[i] == null) { up.push(null); lo.push(null); continue; }
+      let v = 0;
+      for (let j = i - n + 1; j <= i; j++) v += (close[j] - mid[i]) ** 2;
+      const sd = Math.sqrt(v / n);
+      up.push(mid[i] + k * sd); lo.push(mid[i] - k * sd);
+    }
+    return { up, lo };
+  }
+
+  const toLine = (dates, vals) => dates.map((t, i) => (vals[i] == null ? null : { time: t, value: vals[i] })).filter(Boolean);
+
   async function renderChart() {
     const cur = state.current;
     if (!cur) return;
@@ -253,10 +312,11 @@
     const LC = LightweightCharts;
     const chart = LC.createChart(el, {
       autoSize: true,
-      layout: { background: { type: 'solid', color: 'transparent' }, textColor: col('--fg2'), fontSize: 11 },
+      layout: { background: { type: 'solid', color: 'transparent' }, textColor: col('--fg2'), fontSize: 11,
+        panes: { separatorColor: col('--line'), enableResize: false } },
       grid: { vertLines: { color: col('--line') }, horzLines: { color: col('--line') } },
       rightPriceScale: { borderColor: col('--line') },
-      timeScale: { borderColor: col('--line'), fixLeftEdge: true, fixRightEdge: true },
+      timeScale: { borderColor: col('--line'), fixLeftEdge: true, rightOffset: 10 },
       crosshair: { mode: LC.CrosshairMode.Normal },
       handleScroll: { vertTouchDrag: false },
     });
@@ -265,45 +325,106 @@
     const last = c.c[c.c.length - 1] || 1;
     const precision = last >= 1 ? 2 : last >= 0.01 ? 4 : 8;
     const priceFormat = { type: 'price', precision, minMove: Math.pow(10, -precision) };
-    const up = col('--up'), down = col('--down');
+    const up = col('--up'), down = col('--down'), accent = col('--accent');
+    const quiet = { priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false };
+    const p = Object.assign({ rsi: 14, rsi_ob: 70, rsi_os: 30, macd: [12, 26, 9], bb: [20, 2] }, cur.params);
+    const sigColor = (s) => (s.pts > 0 ? up : s.pts < 0 ? down : '#eab308');
 
+    // ---- pane 0: price
+    let main;
     if (c.kind === 'candle') {
-      const s = chart.addSeries(LC.CandlestickSeries, {
+      main = chart.addSeries(LC.CandlestickSeries, {
         upColor: up, downColor: down, borderUpColor: up, borderDownColor: down, wickUpColor: up, wickDownColor: down, priceFormat,
       });
-      s.setData(c.d.map((t, i) => ({ time: t, open: c.o[i], high: c.h[i], low: c.l[i], close: c.c[i] })));
+      main.setData(c.d.map((t, i) => ({ time: t, open: c.o[i], high: c.h[i], low: c.l[i], close: c.c[i] })));
       $('chartNote').textContent = '';
     } else {
-      const s = chart.addSeries(LC.AreaSeries, {
-        lineColor: col('--accent'), topColor: 'rgba(96,165,250,0.30)', bottomColor: 'rgba(96,165,250,0.0)', lineWidth: 2, priceFormat,
+      main = chart.addSeries(LC.AreaSeries, {
+        lineColor: accent, topColor: 'rgba(96,165,250,0.30)', bottomColor: 'rgba(96,165,250,0.0)', lineWidth: 2, priceFormat,
       });
-      s.setData(c.d.map((t, i) => ({ time: t, value: c.c[i] })));
+      main.setData(c.d.map((t, i) => ({ time: t, value: c.c[i] })));
       $('chartNote').textContent = 'Line chart: no free exchange offers candles for this coin, so only daily closing prices are shown.';
     }
-
-    // moving averages
-    const p = cur.params;
     [[p.sma_fast, '#f59e0b'], [p.sma_slow, '#a78bfa']].forEach(([n, color]) => {
-      const vals = smaArr(c.c, n);
-      const data = c.d.map((t, i) => (vals[i] == null ? null : { time: t, value: vals[i] })).filter(Boolean);
-      if (!data.length) return;
-      const s = chart.addSeries(LC.LineSeries, { color, lineWidth: 1.5, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, priceFormat });
-      s.setData(data);
+      const data = toLine(c.d, smaArr(c.c, n));
+      if (data.length) chart.addSeries(LC.LineSeries, Object.assign({ color, lineWidth: 1.5, priceFormat }, quiet)).setData(data);
     });
-
-    // volume
     if (c.v && c.v.some((x) => x)) {
       const vol = chart.addSeries(LC.HistogramSeries, { priceFormat: { type: 'volume' }, priceScaleId: 'vol', lastValueVisible: false, priceLineVisible: false });
       vol.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
-      vol.setData(c.d.map((t, i) => ({ time: t, value: c.v[i] || 0, color: c.c[i] >= (c.kind === 'candle' ? c.o[i] : (i ? c.c[i - 1] : c.c[i])) ? 'rgba(34,197,94,0.35)' : 'rgba(239,68,68,0.35)' })));
+      vol.setData(c.d.map((t, i) => ({ time: t, value: c.v[i] || 0,
+        color: c.c[i] >= (c.kind === 'candle' ? c.o[i] : (i ? c.c[i - 1] : c.c[i])) ? 'rgba(34,197,94,0.35)' : 'rgba(239,68,68,0.35)' })));
     }
+
+    // ---- pane 1: RSI
+    const rsi = chart.addSeries(LC.LineSeries, Object.assign({ color: accent, lineWidth: 1.5, priceFormat: { type: 'price', precision: 0, minMove: 1 } },
+      { priceLineVisible: false, lastValueVisible: true }), 1);
+    rsi.setData(toLine(c.d, rsiArr(c.c, p.rsi)));
+    rsi.createPriceLine({ price: p.rsi_ob, color: down, lineWidth: 1, lineStyle: LC.LineStyle.Dashed, axisLabelVisible: false, title: '' });
+    rsi.createPriceLine({ price: p.rsi_os, color: up, lineWidth: 1, lineStyle: LC.LineStyle.Dashed, axisLabelVisible: false, title: '' });
+
+    // ---- pane 2: MACD
+    const m = macdArr(c.c, p.macd[0], p.macd[1], p.macd[2]);
+    const macdHist = chart.addSeries(LC.HistogramSeries, Object.assign({ priceFormat: { type: 'price', precision: Math.max(2, precision), minMove: Math.pow(10, -Math.max(2, precision)) } }, quiet), 2);
+    macdHist.setData(c.d.map((t, i) => (m.hist[i] == null ? null : { time: t, value: m.hist[i], color: m.hist[i] >= 0 ? 'rgba(34,197,94,0.45)' : 'rgba(239,68,68,0.45)' })).filter(Boolean));
+    const macdLine = chart.addSeries(LC.LineSeries, Object.assign({ color: accent, lineWidth: 1.5 }, quiet), 2);
+    macdLine.setData(toLine(c.d, m.line));
+    chart.addSeries(LC.LineSeries, Object.assign({ color: '#f59e0b', lineWidth: 1 }, quiet), 2).setData(toLine(c.d, m.signal));
+
+    const panes = chart.panes();
+    if (panes[0]) panes[0].setStretchFactor(3);
+    if (panes[1]) panes[1].setStretchFactor(1);
+    if (panes[2]) panes[2].setStretchFactor(1);
+
+    // ---- draw the signals that fired
+    const mainMarks = [], macdMarks = [], rsiMarks = [];
+    let bandsDrawn = false;
+    const dateOk = (d) => d && d >= c.d[0] && d <= c.d[c.d.length - 1];
+    for (const s of cur.a.sig) {
+      const g = s.draw;
+      if (!g) continue;
+      const color = sigColor(s);
+      const bull = s.pts >= 0;
+      if (g.t === 'mark' && dateOk(g.d)) {
+        const mk = { time: g.d, position: bull ? 'belowBar' : 'aboveBar', color, shape: bull ? 'arrowUp' : 'arrowDown', text: g.label };
+        if (g.pane === 'macd') macdMarks.push(Object.assign({}, mk, { position: bull ? 'belowBar' : 'aboveBar' }));
+        else mainMarks.push(mk);
+      } else if (g.t === 'level' && dateOk(g.to)) {
+        const from = dateOk(g.from) ? g.from : c.d[0];
+        chart.addSeries(LC.LineSeries, Object.assign({ color, lineWidth: 2, lineStyle: LC.LineStyle.Dashed, priceFormat, title: g.label }, quiet, { lastValueVisible: false }))
+          .setData([{ time: from, value: g.v }, { time: g.to, value: g.v }]);
+        mainMarks.push({ time: g.to, position: bull ? 'belowBar' : 'aboveBar', color, shape: bull ? 'arrowUp' : 'arrowDown', text: g.label });
+      } else if (g.t === 'bb' && dateOk(g.d)) {
+        if (!bandsDrawn) {
+          const b = bbArr(c.c, p.bb[0], p.bb[1]);
+          const bandOpt = Object.assign({ color: 'rgba(148,163,184,0.7)', lineWidth: 1, lineStyle: LC.LineStyle.Dotted, priceFormat }, quiet);
+          chart.addSeries(LC.LineSeries, bandOpt).setData(toLine(c.d, b.up));
+          chart.addSeries(LC.LineSeries, bandOpt).setData(toLine(c.d, b.lo));
+          bandsDrawn = true;
+        }
+        mainMarks.push({ time: g.d, position: s.pts < 0 ? 'aboveBar' : 'belowBar', color, shape: s.pts > 0 ? 'arrowUp' : s.pts < 0 ? 'arrowDown' : 'circle', text: g.label });
+      } else if (g.t === 'div' && dateOk(g.p[0][0])) {
+        const lineOpt = Object.assign({ color, lineWidth: 3 }, quiet);
+        chart.addSeries(LC.LineSeries, Object.assign({ priceFormat }, lineOpt)).setData(g.p.map(([t, v]) => ({ time: t, value: v })));
+        chart.addSeries(LC.LineSeries, lineOpt, 1).setData(g.r.map(([t, v]) => ({ time: t, value: v })));
+        const name = s.id.startsWith('hidden') ? 'Hidden div' : 'Div';
+        const pos = g.side === 'low' ? 'belowBar' : 'aboveBar';
+        mainMarks.push({ time: g.p[1][0], position: pos, color, shape: 'circle', text: name });
+        rsiMarks.push({ time: g.r[1][0], position: pos, color, shape: 'circle', text: '' });
+      }
+    }
+    const byTime = (a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0);
+    if (mainMarks.length) LC.createSeriesMarkers(main, mainMarks.sort(byTime));
+    if (macdMarks.length) LC.createSeriesMarkers(macdLine, macdMarks.sort(byTime));
+    if (rsiMarks.length) LC.createSeriesMarkers(rsi, rsiMarks.sort(byTime));
 
     const n = c.d.length;
     const from = new Date(c.d[n - 1]);
     from.setDate(from.getDate() - state.range);
     const fromStr = from.toISOString().slice(0, 10);
-    if (fromStr > c.d[0]) chart.timeScale().setVisibleRange({ from: fromStr, to: c.d[n - 1] });
-    else chart.timeScale().fitContent();
+    let i0 = c.d.findIndex((t) => t >= fromStr);
+    if (i0 < 0) i0 = 0;
+    chart.timeScale().setVisibleLogicalRange({ from: i0, to: n - 1 + 10 });  // room on the right for labels
   }
 
   // ------------------------------------------------------------ routing

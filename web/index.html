@@ -85,10 +85,21 @@
       </div>
       <div id="chart" class="chart"></div>
       <div id="chartNote" class="chart-note"></div>
+      <p class="chart-help">On the chart: arrows and labels mark crosses, breakouts and volume spikes; dashed lines are the broken 20/55-day levels;
+        thick lines connect the two swings of a divergence on both the price and the RSI panel. Green = bullish, red = bearish.
+        Panels below the price: RSI (dashed lines at 70 and 30) and MACD.</p>
       <div id="dChanges" class="card"></div>
-      <div class="card">
-        <h3>Signals that fired</h3>
-        <ul id="dSignals" class="signals"></ul>
+      <div class="card bull-card">
+        <h3 class="up">▲ Bullish signals</h3>
+        <ul id="dBull" class="signals"></ul>
+      </div>
+      <div class="card bear-card">
+        <h3 class="down">▼ Bearish signals</h3>
+        <ul id="dBear" class="signals"></ul>
+      </div>
+      <div class="card" id="dWatchCard">
+        <h3>Watch</h3>
+        <ul id="dWatch" class="signals"></ul>
       </div>
       <div class="card">
         <h3>Key numbers</h3>
