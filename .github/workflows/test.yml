@@ -16,8 +16,8 @@ jobs:
     env:
       COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
       STOOQ_API_KEY: ${{ secrets.STOOQ_API_KEY }}
-      DATA_DIR: ${{ runner.temp }}/out/data
-      STORE_DIR: ${{ runner.temp }}/out/store
+      DATA_DIR: ${{ github.workspace }}/out/data
+      STORE_DIR: ${{ github.workspace }}/out/store
       PYTHONUNBUFFERED: "1"
     steps:
       - uses: actions/checkout@v7
@@ -51,5 +51,5 @@ jobs:
         if: always()
         with:
           name: scan-output
-          path: ${{ runner.temp }}/out
+          path: ${{ github.workspace }}/out
           retention-days: 7
