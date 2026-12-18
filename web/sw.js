@@ -1,5 +1,5 @@
 /* Service worker: app shell cached for instant start; scan data always fetched fresh when online. */
-const VERSION = 'scanner-v2';
+const VERSION = 'scanner-v3';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
   'lib/lightweight-charts.standalone.production.js', 'icons/icon-192.png', 'icons/icon-512.png'];
 

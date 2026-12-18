@@ -6,7 +6,7 @@ with a phone app you can install on Android.
 **App:** https://buildnshipnadjust.github.io/chart-scanner/
 **First-time setup:** [docs/SETUP.md](docs/SETUP.md)
 
-Every weekday after the US close (stocks) and every 4 hours (crypto), GitHub Actions downloads daily candles,
+Every hour during US trading hours plus a final scan after the close (stocks), and every 4 hours (crypto), GitHub Actions downloads daily candles,
 scores every asset from **−100 (very bearish) to +100 (very bullish)**, and publishes the results to the app.
 It costs €0: it runs on GitHub's free Actions and Pages for public repos and uses free data sources.
 

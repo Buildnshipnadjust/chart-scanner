@@ -154,7 +154,9 @@ def fetch_all(symbols: list[str], cfg: dict, failures: list, stats: dict) -> dic
             refetch.append(s)
             continue
         new = new.rename(columns=str.lower)
+        # Ignore the newest saved candle: it may be an unfinished intraday candle.
         overlap = old.index.intersection(new.index)
+        overlap = overlap[overlap < old.index[-1]]
         if len(overlap):
             a, b = old.loc[overlap, "close"], new.loc[overlap, "close"]
             # Prices are split/dividend-adjusted. If history changed, download the full year again.

@@ -82,7 +82,8 @@
     const stale = state.tab === 'stocks' ? ageH > 96 : ageH > 12;
     const up = $('updated');
     up.textContent = 'Updated ' + new Date(d.generated_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) +
-      ' (' + timeAgo(d.generated_at) + ')' + (stale ? ' · may be out of date' : '');
+      ' (' + timeAgo(d.generated_at) + ')' + (stale ? ' · may be out of date' : '') +
+      (state.tab === 'stocks' && d.intraday ? ' · Intraday: today\u2019s candle is still forming, signals can change by the close' : '');
     up.classList.toggle('stale', stale);
 
     // sectors

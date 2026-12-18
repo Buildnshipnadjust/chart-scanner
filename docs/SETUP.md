@@ -44,7 +44,9 @@ That's all. There is nothing else to fill in on that page.
 4. Open **https://buildnshipnadjust.github.io/chart-scanner/** and you should see results.
 
 After this, it runs by itself:
-* **Stocks:** every weekday about 35 minutes after the US market closes (around 22:35 Central European time).
+* **Stocks:** every hour while the US market is open (about 16:05 to 21:05 Central European time), marked
+  *Intraday* in the app because today's candle is still forming, plus a final scan about 35 minutes after the
+  close (around 22:35 Central European time). Alerts are only sent from the final scan.
 * **Crypto:** every 4 hours.
 
 GitHub sometimes starts scheduled runs 5 to 30 minutes late. That is normal on the free plan.
