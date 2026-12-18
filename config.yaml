@@ -1,0 +1,93 @@
+# =====================================================================
+#  MARKET SCANNER SETTINGS
+#  This is the ONE file you edit to change how assets are scored.
+#  After editing on github.com, click "Commit changes". The next scan
+#  uses the new values automatically.
+#
+#  "points" are added to (bullish) or subtracted from (bearish) the
+#  score. The total is clamped to the range -100 ... +100.
+# =====================================================================
+
+scoring:
+  # Multiply the raw total by this before clamping to -100..+100.
+  multiplier: 1.0
+  # Score thresholds for the labels (score >= value gets that label).
+  labels:
+    strong_bullish: 50     # score >= 50   -> Strong Bullish
+    bullish: 20            # score >= 20   -> Bullish
+    bearish: -20           # score <= -20  -> Bearish
+    strong_bearish: -50    # score <= -50  -> Strong Bearish
+                           # anything in between -> Neutral
+
+# ---------------- TREND ----------------
+trend:
+  sma_fast: 50
+  sma_slow: 200
+  price_vs_fast_points: 10        # price above/below 50-day average
+  price_vs_slow_points: 15        # price above/below 200-day average
+  fast_vs_slow_points: 10         # 50-day average above/below 200-day
+  cross_points: 20                # golden cross (+) / death cross (-)
+  cross_lookback_days: 5          # how recent a cross must be to count
+
+# ---------------- MOMENTUM ----------------
+momentum:
+  rsi_period: 14
+  rsi_overbought: 70
+  rsi_oversold: 30
+  rsi_extreme_points: 10          # oversold = +10 (bounce likely), overbought = -10
+  rsi_bias_points: 5              # RSI 50-70 = +5, RSI 30-50 = -5
+  macd_fast: 12
+  macd_slow: 26
+  macd_signal: 9
+  macd_cross_points: 15           # MACD crosses above (+) / below (-) its signal line
+  macd_cross_lookback_days: 3
+  macd_position_points: 5         # MACD above (+) / below (-) signal line, no fresh cross
+
+# ---------------- BREAKOUTS ----------------
+breakouts:
+  short_window: 20
+  long_window: 55
+  short_points: 10                # new 20-day high (+) / low (-)
+  long_points: 15                 # new 55-day high (+) / low (-), replaces the 20-day points
+
+# ---------------- VOLUME ----------------
+volume:
+  average_window: 20
+  spike_ratio: 2.0                # today's volume >= 2x the 20-day average
+  spike_points: 10                # in the direction of the day's move
+
+# ---------------- VOLATILITY (Bollinger Bands) ----------------
+volatility:
+  bb_period: 20
+  bb_std: 2.0
+  squeeze_lookback: 120           # compare band width with the last 120 days
+  squeeze_percentile: 20          # narrowest 20% = "squeeze"
+  breakout_recent_days: 5         # breakout must come within 5 days of a squeeze
+  breakout_points: 15             # close above upper band (+) / below lower band (-)
+
+# ---------------- DATA ----------------
+data:
+  history_days: 365
+  min_bars: 60                    # assets with fewer daily candles are skipped
+  stocks:
+    batch_size: 50                # tickers per Yahoo download request
+    retries: 3
+    backoff_seconds: 10           # waits 10s, 20s, 40s between retries
+    pause_between_batches: 2
+    constituents_refresh_days: 7  # re-download the S&P 500 list weekly
+  crypto:
+    top_n: 100
+    coingecko_monthly_budget: 3000   # hard stop, well under the 10,000 free limit
+    # Extra symbols to always skip (stablecoins/wrapped tokens are skipped automatically)
+    exclude_symbols: []
+    max_price_mismatch_pct: 15    # reject an exchange price that differs this much from CoinGecko
+
+# ---------------- ALERTS (optional) ----------------
+# Alerts fire when an asset NEWLY becomes Strong Bullish or Strong Bearish.
+# Turn on by adding a secret (see docs/SETUP.md):
+#   NTFY_TOPIC                         -> push notification via the free ntfy app
+#   TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID -> Telegram message
+alerts:
+  enabled: true
+  labels: ["Strong Bullish", "Strong Bearish"]
+  max_items_per_message: 25
