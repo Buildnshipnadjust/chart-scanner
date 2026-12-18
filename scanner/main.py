@@ -29,6 +29,15 @@ def _set_output(name: str, value: str) -> None:
             fh.write(f"{name}={value}\n")
 
 
+def intraday_due() -> tuple[bool, str]:
+    ny = datetime.now(NY)
+    if ny.weekday() >= 5:
+        return False, "weekend in New York"
+    if not ((10, 0) <= (ny.hour, ny.minute) < (16, 0)):
+        return False, f"outside US trading hours (New York time {ny:%H:%M})"
+    return True, "due"
+
+
 def stocks_due(prev: dict | None) -> tuple[bool, str]:
     ny = datetime.now(NY)
     if ny.weekday() >= 5:
@@ -89,7 +98,7 @@ def build(kind: str, assets_in: list[dict], cfg: dict, state: dict, prev: dict |
             "prev_score": p["score"] if p else None, "prev_label": p["label"] if p else None,
             "base_label": base_label,
             "sig": res["signals"], "new": new_today, "gone": gone_today,
-            "val": res["values"], "ck": a["ck"], "src": a["src"], "stale": a["stale"],
+            "val": res["values"], "setup": res.get("setup"), "ck": a["ck"], "src": a["src"], "stale": a["stale"],
             "bar": df.index[-1].strftime("%Y-%m-%d"),
             "cf": f"data/candles/{kind}/{safe_name(a['key'])}.json",
         }
@@ -112,6 +121,11 @@ def params(cfg: dict) -> dict:
             "macd": [m["macd_fast"], m["macd_slow"], m["macd_signal"]], "bb": [v["bb_period"], v["bb_std"]]}
 
 
+def _market_open_now() -> bool:
+    ny = datetime.now(NY)
+    return ny.weekday() < 5 and (9, 30) <= (ny.hour, ny.minute) < (16, 0)
+
+
 def summarize(assets: list[dict]) -> dict:
     labels = ["Strong Bullish", "Bullish", "Neutral", "Bearish", "Strong Bearish"]
     return {l: sum(1 for a in assets if a["label"] == l) for l in labels}
@@ -119,7 +133,13 @@ def summarize(assets: list[dict]) -> dict:
 
 def run_stocks(cfg: dict, args) -> int:
     prev = read_json(DATA_DIR / "stocks.json")
-    if args.if_due:
+    if args.intraday:
+        due, why = intraday_due()
+        if not due:
+            log.info("Intraday stocks scan skipped: %s", why)
+            _set_output("ran", "false")
+            return 0
+    elif args.if_due:
         due, why = stocks_due(prev)
         if not due:
             log.info("Stocks scan skipped: %s", why)
@@ -138,10 +158,21 @@ def run_stocks(cfg: dict, args) -> int:
                  for s, (df, src, stale) in prices.items()]
     scan_date = datetime.now(NY).strftime("%Y-%m-%d")
     assets, newly_strong = build("stocks", assets_in, cfg, state, prev, scan_date, failures)
+    # Intraday = today's daily candle is still forming (market open). Alerts only come from final scans.
+    intraday = bool(args.intraday) or _market_open_now()
+    if intraday:
+        newly_strong = []
+    else:
+        # Compare with the last final scan, so the close alert fires even if an intraday scan showed it first.
+        final_labels = state.get("stocks_final_labels") or {}
+        if final_labels:
+            newly_strong = [{"symbol": a["sym"], "name": a["name"], "label": a["label"], "score": a["score"]}
+                            for a in assets if a["label"].startswith("Strong") and final_labels.get(a["key"], a["label"]) != a["label"]]
+        state["stocks_final_labels"] = {a["key"]: a["label"] for a in assets}
     if not args.no_alerts:
         warnings += alerts.send("stock", newly_strong, cfg)
     result = {
-        "kind": "stocks", "generated_at": iso(), "scan_date": scan_date,
+        "kind": "stocks", "generated_at": iso(), "scan_date": scan_date, "intraday": intraday,
         "duration_s": round(time.time() - t0), "universe": len(universe), "count": len(assets),
         "summary": summarize(assets), "params": params(cfg), "sources": stats, "failures": failures, "warnings": warnings,
         "assets": assets,
@@ -220,6 +251,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="scanner")
     ap.add_argument("kind", choices=["stocks", "crypto"])
     ap.add_argument("--if-due", action="store_true", help="stocks: only run if the US market closed and not yet scanned")
+    ap.add_argument("--intraday", action="store_true", help="stocks: hourly scan during US trading hours")
     ap.add_argument("--limit", type=int, default=0, help="scan only the first N assets (testing)")
     ap.add_argument("--no-alerts", action="store_true")
     args = ap.parse_args(argv)

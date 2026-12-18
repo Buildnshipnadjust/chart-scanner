@@ -145,3 +145,18 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .signals li.none { display: block; color: var(--fg2); font-size: 13.5px; }
 .onchart { display: inline-block; font-size: 10px; color: var(--fg2); border: 1px solid var(--line); padding: 0 5px; border-radius: 4px; margin-left: 6px; vertical-align: 1px; }
 .chart-help { font-size: 12px; color: var(--fg2); padding: 0 14px; margin: 4px 0 0; }
+.chart-controls { display: flex; justify-content: space-between; gap: 6px; flex-wrap: wrap; padding-right: 14px; }
+.chart-controls .ranges { padding-right: 0; }
+.ranges button[hidden] { display: none; }
+.ask-text { margin: 0 0 10px; font-size: 13.5px; color: var(--fg2); }
+.ask-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+.btn-primary, .btn-secondary { padding: 9px 14px; border-radius: 10px; font-weight: 600; font-size: 14px; }
+.btn-primary { background: #d97757; color: #fff; border: 0; }
+.btn-secondary { background: var(--bg3); border: 1px solid var(--line); }
+.ask-note { font-size: 12.5px; color: var(--fg2); margin-top: 8px; min-height: 1em; }
+.setup-tag { font-size: 10px; font-weight: 700; margin-left: 6px; padding: 1px 5px; border-radius: 4px; vertical-align: 1px; color: #fff; }
+.setup-tag.bull { background: #15803d; } .setup-tag.bear { background: #b91c1c; }
+.setup-card.bull { border-color: #15803d; } .setup-card.bear { border-color: #b91c1c; }
+.setup-card p { margin: 4px 0; font-size: 14px; }
+.setup-card .tg-title { margin-top: 8px; color: var(--fg2); font-size: 13px; }
+.targets { margin: 4px 0 0; padding-left: 18px; font-size: 14px; }

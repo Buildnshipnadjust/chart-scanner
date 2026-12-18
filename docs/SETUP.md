@@ -44,7 +44,9 @@ That's all. There is nothing else to fill in on that page.
 4. Open **https://buildnshipnadjust.github.io/chart-scanner/** and you should see results.
 
 After this, it runs by itself:
-* **Stocks:** every weekday about 35 minutes after the US market closes (around 22:35 Central European time).
+* **Stocks:** every hour while the US market is open (about 16:05 to 21:05 Central European time), marked
+  *Intraday* in the app because today's candle is still forming, plus a final scan about 35 minutes after the
+  close (around 22:35 Central European time). Alerts are only sent from the final scan.
 * **Crypto:** every 4 hours.
 
 GitHub sometimes starts scheduled runs 5 to 30 minutes late. That is normal on the free plan.
@@ -54,6 +56,15 @@ GitHub sometimes starts scheduled runs 5 to 30 minutes late. That is normal on t
 1. Open **Chrome** on your phone and go to **https://buildnshipnadjust.github.io/chart-scanner/**
 2. Tap the **⋮** menu (top right) → **Add to Home screen** (or **Install app**) → **Install**.
 3. The *Scanner* icon now sits on your home screen and opens full-screen like a normal app.
+
+## Using the app
+
+* Tap an asset to open its chart. Use **Daily / Weekly / Monthly** to switch candle size. Signal drawings (divergence
+  lines, broken levels, markers) are shown on the **Daily** chart.
+* **⟋ Divergence** in the filter row lists assets with a fresh RSI divergence.
+* **Ask Claude why** opens Claude with the chart's signals, key numbers and recent prices filled in, so you can ask
+  follow-up questions. It works with a free Claude account. If the question doesn't appear, use **Copy question**
+  and paste it into the Claude app.
 
 ---
 

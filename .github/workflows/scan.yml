@@ -9,6 +9,7 @@ on:
     - cron: "35 20 * * 1-5"   # stocks (summer time)
     - cron: "35 21 * * 1-5"   # stocks (winter time)
     - cron: "17 */4 * * *"    # crypto, every 4 hours
+    - cron: "5 14-20 * * 1-5" # stocks, hourly while the US market is open (intraday, no alerts)
   workflow_dispatch:          # the "Run workflow" button in the Actions tab
     inputs:
       scan:
@@ -54,7 +55,11 @@ jobs:
           STOCKS=false; CRYPTO=false; IFDUE=""
           case "${{ github.event_name }}" in
             schedule)
-              if [ "${{ github.event.schedule }}" = "17 */4 * * *" ]; then CRYPTO=true; else STOCKS=true; IFDUE="--if-due"; fi ;;
+              case "${{ github.event.schedule }}" in
+                "17 */4 * * *") CRYPTO=true ;;
+                "5 14-20 * * 1-5") STOCKS=true; IFDUE="--intraday" ;;
+                *) STOCKS=true; IFDUE="--if-due" ;;
+              esac ;;
             workflow_dispatch)
               case "${{ inputs.scan }}" in
                 both) STOCKS=true; CRYPTO=true ;;

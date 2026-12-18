@@ -17,6 +17,8 @@
     bb_breakout_up: 'Squeeze breakout up', bb_breakout_down: 'Squeeze breakout down', bb_squeeze: 'Bollinger squeeze',
     bull_div: 'Bullish divergence', hidden_bull_div: 'Hidden bullish divergence',
     bear_div: 'Bearish divergence', hidden_bear_div: 'Hidden bearish divergence',
+    hs_forming: 'Head & shoulders forming', hs_breakdown: 'Head & shoulders breakdown',
+    inv_hs_forming: 'Inverse H&S forming', inv_hs_breakout: 'Inverse H&S breakout',
   };
   const shortName = (id) => SHORT[id] || id.replace(/^high_(\d+)$/, 'New $1-day high').replace(/^low_(\d+)$/, 'New $1-day low');
 
@@ -25,6 +27,7 @@
     filter: 'all', sector: '', q: '',
     data: { stocks: null, crypto: null },
     range: Number(localStorage.getItem('range') || 180),
+    tf: localStorage.getItem('tf') || 'D',
     chart: null, current: null,
   };
 
@@ -38,6 +41,8 @@
     return '$' + p.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
   }
   const fmtPct = (c) => (c == null ? '' : (c >= 0 ? '+' : '') + c.toFixed(2) + '%');
+  const setupDir = (a) => (a.setup ? a.setup.dir : null);
+  const hasDiv = (a) => (a.sig || []).some((s) => s.cat === 'Divergence');
   const isNew = (a) => (a.new && a.new.length) || (a.base_label && a.base_label !== a.label);
 
   function timeAgo(iso) {
@@ -82,7 +87,8 @@
     const stale = state.tab === 'stocks' ? ageH > 96 : ageH > 12;
     const up = $('updated');
     up.textContent = 'Updated ' + new Date(d.generated_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) +
-      ' (' + timeAgo(d.generated_at) + ')' + (stale ? ' · may be out of date' : '');
+      ' (' + timeAgo(d.generated_at) + ')' + (stale ? ' · may be out of date' : '') +
+      (state.tab === 'stocks' && d.intraday ? ' · Intraday: today\u2019s candle is still forming, signals can change by the close' : '');
     up.classList.toggle('stale', stale);
 
     // sectors
@@ -97,7 +103,7 @@
     const base = d.assets.filter((a) => state.tab !== 'stocks' || !state.sector || a.sector === state.sector);
     document.querySelectorAll('.chip').forEach((c) => {
       const f = c.dataset.filter;
-      const n = f === 'all' ? base.length : f === 'new' ? base.filter(isNew).length : base.filter((a) => a.label === f).length;
+      const n = f === 'all' ? base.length : f === 'new' ? base.filter(isNew).length : f === 'div' ? base.filter(hasDiv).length : f === 'bullsetup' ? base.filter((a) => setupDir(a) === 'bull').length : f === 'bearsetup' ? base.filter((a) => setupDir(a) === 'bear').length : base.filter((a) => a.label === f).length;
       c.classList.toggle('active', f === state.filter);
       let span = c.querySelector('.count');
       if (!span) { span = document.createElement('span'); span.className = 'count'; c.appendChild(span); }
@@ -115,6 +121,9 @@
     const q = state.q.trim().toLowerCase();
     let rows = base;
     if (state.filter === 'new') rows = rows.filter(isNew);
+    else if (state.filter === 'div') rows = rows.filter(hasDiv);
+    else if (state.filter === 'bullsetup') rows = rows.filter((a) => setupDir(a) === 'bull');
+    else if (state.filter === 'bearsetup') rows = rows.filter((a) => setupDir(a) === 'bear');
     else if (state.filter !== 'all') rows = rows.filter((a) => a.label === state.filter);
     if (q) rows = rows.filter((a) => a.sym.toLowerCase().includes(q) || (a.name || '').toLowerCase().includes(q));
 
@@ -138,7 +147,7 @@
     const img = a.img ? `<img src="${esc(a.img)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '';
     return `<li class="row" data-key="${esc(a.key)}">
       <div class="left">${img}<div class="names">
-        <div class="sym">${esc(a.sym)}${isNew(a) ? '<span class="dot" title="New signal today"></span>' : ''}${a.stale ? '<span class="stale-tag">old data</span>' : ''}</div>
+        <div class="sym">${esc(a.sym)}${isNew(a) ? '<span class="dot" title="New signal today"></span>' : ''}${a.stale ? '<span class="stale-tag">old data</span>' : ''}${a.setup ? `<span class="setup-tag ${a.setup.dir}">${a.setup.dir === 'bull' ? '▲' : '▼'} setup</span>` : ''}</div>
         <div class="${showNew ? 'newtxt' : 'name'}">${esc(showNew ? 'New: ' + newList.join(', ') : a.name)}</div>
       </div></div>
       <div class="px"><div class="p">${fmtPrice(a.price)}</div><div class="c ${a.chg >= 0 ? 'up' : 'down'}">${fmtPct(a.chg)}</div></div>
@@ -161,6 +170,7 @@
     window.scrollTo(0, 0);
 
     const cls = LCLASS[a.label];
+    $('askNote').textContent = '';
     $('dSym').textContent = a.sym;
     $('dName').textContent = [a.name, a.sector, a.rank ? '#' + a.rank + ' by market cap' : ''].filter(Boolean).join(' · ');
     $('dScore').className = 'score-badge big lbl-' + cls;
@@ -170,6 +180,21 @@
     $('dChg').textContent = fmtPct(a.chg) + (kind === 'crypto' ? ' 24h' : ' day');
     $('dLabel').textContent = a.label;
     $('dLabel').style.background = LCOLOR[cls];
+
+    // setup
+    const su = a.setup;
+    if (su) {
+      const bull = su.dir === 'bull';
+      const names = su.ids.map((i) => esc(shortName(i))).join(', ');
+      const tg = (su.targets || []).map((t) => `<li>${esc(t.label)}: <b>${fmtPrice(t.v)}</b> <span class="${t.pct >= 0 ? 'up' : 'down'}">(${t.pct > 0 ? '+' : ''}${t.pct}%)</span></li>`).join('');
+      $('dSetup').innerHTML = `<h3 class="${bull ? 'up' : 'down'}">${bull ? '▲ Bullish setup' : '▼ Bearish setup'}</h3>
+        <p>${names}.${su.against_trend ? (bull ? ' The overall trend is still down, so this is a <b>bounce / reversal</b> setup: it goes against the trend and carries more risk.' : ' The overall trend is still up, so this is a <b>pullback / reversal</b> setup against the trend.') : ' It agrees with the overall trend.'}</p>
+        ${tg ? `<p class="tg-title">${bull ? 'Possible upside levels' : 'Possible downside levels'}:</p><ul class="targets">${tg}</ul>` : ''}`;
+      $('dSetup').className = 'card setup-card ' + su.dir;
+    } else {
+      $('dSetup').innerHTML = '';
+      $('dSetup').className = 'card';
+    }
 
     // changes
     const parts = [];
@@ -184,7 +209,7 @@
 
     // signals, split into bullish / bearish / watch
     const sigs = [...a.sig].sort((x, y) => Math.abs(y.pts) - Math.abs(x.pts));
-    const DRAWN = { mark: 1, level: 1, bb: 1, div: 1 };
+    const DRAWN = { mark: 1, level: 1, bb: 1, div: 1, hs: 1 };
     const li = (s) => {
       const ico = s.pts > 0 ? '<span class="ico up">▲</span>' : s.pts < 0 ? '<span class="ico down">▼</span>' : '<span class="ico">•</span>';
       const isN = (a.new || []).includes(s.id) ? '<span class="newtag">NEW</span>' : '';
@@ -287,6 +312,26 @@
 
   const toLine = (dates, vals) => dates.map((t, i) => (vals[i] == null ? null : { time: t, value: vals[i] })).filter(Boolean);
 
+  // Build weekly (W) or monthly (M) candles from the daily ones.
+  function aggregate(c, tf) {
+    const out = { kind: c.kind, d: [], o: [], h: [], l: [], c: [], v: [] };
+    let key = null;
+    for (let i = 0; i < c.d.length; i++) {
+      const dt = new Date(c.d[i] + 'T00:00:00Z');
+      let k;
+      if (tf === 'W') { const m = new Date(dt); m.setUTCDate(dt.getUTCDate() - ((dt.getUTCDay() + 6) % 7)); k = m.toISOString().slice(0, 10); }
+      else k = c.d[i].slice(0, 7) + '-01';
+      if (k !== key) {
+        key = k;
+        out.d.push(k); out.o.push(c.o[i]); out.h.push(c.h[i]); out.l.push(c.l[i]); out.c.push(c.c[i]); out.v.push(c.v[i] || 0);
+      } else {
+        const j = out.d.length - 1;
+        out.h[j] = Math.max(out.h[j], c.h[i]); out.l[j] = Math.min(out.l[j], c.l[i]); out.c[j] = c.c[i]; out.v[j] += c.v[i] || 0;
+      }
+    }
+    return out;
+  }
+
   async function renderChart() {
     const cur = state.current;
     if (!cur) return;
@@ -295,6 +340,8 @@
     el.innerHTML = '';
     $('chartNote').textContent = 'Loading chart…';
     document.querySelectorAll('#ranges button').forEach((b) => b.classList.toggle('active', Number(b.dataset.range) === state.range));
+    document.querySelectorAll('#tfs button').forEach((b) => b.classList.toggle('active', b.dataset.tf === state.tf));
+    $('ranges').hidden = state.tf !== 'D';
 
     let c;
     try {
@@ -306,6 +353,9 @@
       return;
     }
     if (state.current !== cur || typeof LightweightCharts === 'undefined') return;
+    cur.daily = c;
+    const daily = state.tf === 'D';
+    if (!daily) c = aggregate(c, state.tf);
 
     const css = getComputedStyle(document.documentElement);
     const col = (n) => css.getPropertyValue(n).trim();
@@ -337,7 +387,7 @@
         upColor: up, downColor: down, borderUpColor: up, borderDownColor: down, wickUpColor: up, wickDownColor: down, priceFormat,
       });
       main.setData(c.d.map((t, i) => ({ time: t, open: c.o[i], high: c.h[i], low: c.l[i], close: c.c[i] })));
-      $('chartNote').textContent = '';
+      $('chartNote').textContent = daily ? '' : 'Signal drawings (divergence lines, levels, markers) are on the Daily chart.';
     } else {
       main = chart.addSeries(LC.AreaSeries, {
         lineColor: accent, topColor: 'rgba(96,165,250,0.30)', bottomColor: 'rgba(96,165,250,0.0)', lineWidth: 2, priceFormat,
@@ -380,7 +430,7 @@
     const mainMarks = [], macdMarks = [], rsiMarks = [];
     let bandsDrawn = false;
     const dateOk = (d) => d && d >= c.d[0] && d <= c.d[c.d.length - 1];
-    for (const s of cur.a.sig) {
+    for (const s of (daily ? cur.a.sig : [])) {
       const g = s.draw;
       if (!g) continue;
       const color = sigColor(s);
@@ -403,6 +453,17 @@
           bandsDrawn = true;
         }
         mainMarks.push({ time: g.d, position: s.pts < 0 ? 'aboveBar' : 'belowBar', color, shape: s.pts > 0 ? 'arrowUp' : s.pts < 0 ? 'arrowDown' : 'circle', text: g.label });
+      } else if (g.t === 'hs' && dateOk(g.pts[0][0])) {
+        chart.addSeries(LC.LineSeries, Object.assign({ color, lineWidth: 2, priceFormat }, quiet)).setData(g.pts.map(([t, v]) => ({ time: t, value: v })));
+        chart.addSeries(LC.LineSeries, Object.assign({ color, lineWidth: 2, lineStyle: LC.LineStyle.Dashed, priceFormat }, quiet))
+          .setData(g.neck.map(([t, v]) => ({ time: t, value: v })));
+        const top = !g.inverse;
+        [['LS', 0], ['H', 2], ['RS', 4]].forEach(([txt, k]) => mainMarks.push({ time: g.pts[k][0], position: top ? 'aboveBar' : 'belowBar', color, shape: 'circle', text: txt }));
+        if (g.target != null) {
+          const from = c.d[Math.max(0, c.d.length - 15)];
+          chart.addSeries(LC.LineSeries, Object.assign({ color, lineWidth: 1, lineStyle: LC.LineStyle.SparseDotted, priceFormat, title: 'Target' }, quiet))
+            .setData([{ time: from, value: g.target }, { time: c.d[c.d.length - 1], value: g.target }]);
+        }
       } else if (g.t === 'div' && dateOk(g.p[0][0])) {
         const lineOpt = Object.assign({ color, lineWidth: 3 }, quiet);
         chart.addSeries(LC.LineSeries, Object.assign({ priceFormat }, lineOpt)).setData(g.p.map(([t, v]) => ({ time: t, value: v })));
@@ -419,12 +480,56 @@
     if (rsiMarks.length) LC.createSeriesMarkers(rsi, rsiMarks.sort(byTime));
 
     const n = c.d.length;
+    if (!daily) {
+      chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - (state.tf === 'W' ? 104 : 60)), to: n - 1 + 3 });
+      return;
+    }
     const from = new Date(c.d[n - 1]);
     from.setDate(from.getDate() - state.range);
     const fromStr = from.toISOString().slice(0, 10);
     let i0 = c.d.findIndex((t) => t >= fromStr);
     if (i0 < 0) i0 = 0;
     chart.timeScale().setVisibleLogicalRange({ from: i0, to: n - 1 + 10 });  // room on the right for labels
+  }
+
+  // ------------------------------------------------------------ Ask Claude
+  function buildQuestion() {
+    const cur = state.current;
+    if (!cur) return '';
+    const a = cur.a, v = a.val || {}, p = cur.params || {};
+    const kind = cur.kind === 'crypto' ? 'cryptocurrency' : 'stock';
+    const lines = [];
+    lines.push(`I'm looking at ${a.name} (${a.sym}), a ${kind}${a.sector ? ' in ' + a.sector : ''}, in my automated technical scanner (daily candles).`);
+    lines.push(`Price: ${fmtPrice(a.price)} (${fmtPct(a.chg)}). Scanner score: ${a.score > 0 ? '+' : ''}${a.score} on a -100..+100 scale = ${a.label}. Last candle: ${a.bar}.`);
+    lines.push('');
+    lines.push('Signals that fired (points added to the score):');
+    for (const s of a.sig) lines.push(`- [${s.pts > 0 ? '+' : ''}${s.pts}] ${s.cat}: ${s.text}`);
+    lines.push('');
+    const k = [];
+    if (v.rsi != null) k.push(`RSI(14) ${v.rsi}`);
+    if (v.sma_fast != null) k.push(`${p.sma_fast || 50}-day SMA ${fmtPrice(v.sma_fast)}`);
+    if (v.sma_slow != null) k.push(`${p.sma_slow || 200}-day SMA ${fmtPrice(v.sma_slow)}`);
+    if (v.macd != null) k.push(`MACD ${v.macd} vs signal ${v.macd_signal}`);
+    if (v.volume_ratio != null) k.push(`volume ${v.volume_ratio}x its 20-day average`);
+    if (v.bb_lower != null) k.push(`Bollinger Bands ${fmtPrice(v.bb_lower)} to ${fmtPrice(v.bb_upper)}`);
+    if (k.length) lines.push('Key numbers: ' + k.join('; ') + '.');
+    const c = cur.daily;
+    if (c && c.c && c.c.length) {
+      const n = c.c.length, from = Math.max(0, n - 30);
+      const closes = c.c.slice(from).map((x) => +x.toPrecision(5));
+      lines.push(`Last ${closes.length} daily closes (${c.d[from]} to ${c.d[n - 1]}): ${closes.join(', ')}.`);
+      const yr = c.c.slice(Math.max(0, n - 252));
+      lines.push(`52-week range: ${fmtPrice(Math.min(...yr))} to ${fmtPrice(Math.max(...yr))}.`);
+    }
+    if (a.setup) {
+      const t = (a.setup.targets || []).map((x) => `${x.label} ${fmtPrice(x.v)} (${x.pct > 0 ? '+' : ''}${x.pct}%)`).join('; ');
+      lines.push(`The scanner flags a ${a.setup.dir === 'bull' ? 'bullish' : 'bearish'} setup (${a.setup.ids.map(shortName).join(', ')})${a.setup.against_trend ? ' that goes against the main trend' : ''}.` + (t ? ` Levels: ${t}.` : ''));
+    }
+    lines.push('');
+    lines.push(`In plain language, explain exactly why this chart looks ${a.score >= 0 ? 'bullish' : 'bearish'} (or not), which of these signals matter most and why, ` +
+      'what would invalidate the setup, and which price levels to watch. Point out any conflicting signals. ' +
+      'This is for my own education, not financial advice.');
+    return lines.join('\n');
   }
 
   // ------------------------------------------------------------ routing
@@ -471,6 +576,25 @@
       state.range = Number(b.dataset.range);
       localStorage.setItem('range', state.range);
       renderChart();
+    });
+    $('tfs').addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      state.tf = b.dataset.tf;
+      localStorage.setItem('tf', state.tf);
+      renderChart();
+    });
+    $('askBtn').addEventListener('click', () => {
+      const q = buildQuestion();
+      if (!q) return;
+      window.open('https://claude.ai/new?q=' + encodeURIComponent(q), '_blank', 'noopener');
+      $('askNote').textContent = 'If the question is not filled in on Claude, tap "Copy question" and paste it.';
+    });
+    $('copyBtn').addEventListener('click', async () => {
+      const q = buildQuestion();
+      if (!q) return;
+      try { await navigator.clipboard.writeText(q); $('askNote').textContent = 'Copied. Open the Claude app and paste it.'; }
+      catch (e) { $('askNote').textContent = 'Could not copy on this device.'; }
     });
     $('themeBtn').addEventListener('click', () => {
       const t2 = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';

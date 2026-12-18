@@ -180,7 +180,8 @@ def _coinbase_ohlc(product: str, days: int) -> pd.DataFrame:
 
 
 def _coingecko_line(cg: CoinGecko, coin_id: str, days: int) -> pd.DataFrame:
-    data = cg.get(f"/coins/{coin_id}/market_chart", {"vs_currency": "usd", "days": days, "interval": "daily"})
+    # The free Demo plan only serves the last 365 days.
+    data = cg.get(f"/coins/{coin_id}/market_chart", {"vs_currency": "usd", "days": min(days, 365), "interval": "daily"})
     p = pd.DataFrame(data["prices"], columns=["t", "close"])
     v = pd.DataFrame(data["total_volumes"], columns=["t", "volume"])
     df = p.merge(v, on="t", how="left")
