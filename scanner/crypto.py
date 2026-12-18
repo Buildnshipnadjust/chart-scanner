@@ -72,6 +72,11 @@ def _is_excluded(c: dict, excluded_ids: set, extra: set) -> bool:
     price = c.get("current_price") or 0
     if "usd" in sym and 0.97 <= price <= 1.03:
         return True
+    # Pegged assets (euro stablecoins, tokenized loans/treasuries) barely move: skip them.
+    ch = [c.get(k) for k in ("price_change_percentage_24h_in_currency", "price_change_percentage_7d_in_currency",
+                             "price_change_percentage_30d_in_currency")]
+    if all(x is not None for x in ch) and abs(ch[0]) < 0.3 and abs(ch[1]) < 0.6 and abs(ch[2]) < 1.2:
+        return True
     if sym.startswith("w") and sym[1:] in {"btc", "eth", "bnb", "sol", "avax", "matic", "trx", "steth", "eeth"}:
         return True
     return False
@@ -100,7 +105,7 @@ def get_universe(cg: CoinGecko, cfg: dict, state: dict, warnings: list) -> list[
     extra = {s.lower() for s in cc.get("exclude_symbols", [])}
 
     rows = cg.get("/coins/markets", {"vs_currency": "usd", "order": "market_cap_desc", "per_page": 250, "page": 1,
-                                     "price_change_percentage": "24h"})
+                                     "price_change_percentage": "24h,7d,30d"})
     picked = [r for r in rows if r.get("current_price") and not _is_excluded(r, excluded_ids, extra)]
     return picked[: cc["top_n"]]
 
