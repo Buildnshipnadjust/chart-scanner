@@ -3,13 +3,12 @@ name: Market scan
 
 on:
   schedule:
-    # Times are UTC. The US market closes 16:00 New York time = 20:00 UTC in summer, 21:00 UTC in winter.
-    # Both stock runs are scheduled; the scanner itself skips the one that is too early or already done,
-    # so stocks are scanned ~35 minutes after the close all year round.
-    - cron: "35 20 * * 1-5"   # stocks (summer time)
-    - cron: "35 21 * * 1-5"   # stocks (winter time)
-    - cron: "17 */4 * * *"    # crypto, every 4 hours
-    - cron: "5 14-20 * * 1-5" # stocks, hourly while the US market is open (intraday, no alerts)
+    # GitHub often starts scheduled runs hours late, or skips them, especially at busy minutes like :00 and :05.
+    # So we knock every 30 minutes at quiet minutes, and the scanner decides what is due:
+    #   stocks: hourly while the US market is open, plus one final scan after the close (any delay is fine)
+    #   crypto: about every 4 hours
+    # A run with nothing due finishes in under a minute (free for public repositories).
+    - cron: "23,53 * * * *"
   workflow_dispatch:          # the "Run workflow" button in the Actions tab
     inputs:
       scan:
@@ -52,14 +51,10 @@ jobs:
       - name: Decide what to run
         id: plan
         run: |
-          STOCKS=false; CRYPTO=false; IFDUE=""
+          STOCKS=false; CRYPTO=false; IFDUE=""; CRYPTO_IFDUE=""
           case "${{ github.event_name }}" in
             schedule)
-              case "${{ github.event.schedule }}" in
-                "17 */4 * * *") CRYPTO=true ;;
-                "5 14-20 * * 1-5") STOCKS=true; IFDUE="--intraday" ;;
-                *) STOCKS=true; IFDUE="--if-due" ;;
-              esac ;;
+              STOCKS=true; CRYPTO=true; IFDUE="--auto"; CRYPTO_IFDUE="--if-due" ;;
             workflow_dispatch)
               case "${{ inputs.scan }}" in
                 both) STOCKS=true; CRYPTO=true ;;
@@ -70,7 +65,8 @@ jobs:
           echo "stocks=$STOCKS" >> "$GITHUB_OUTPUT"
           echo "crypto=$CRYPTO" >> "$GITHUB_OUTPUT"
           echo "ifdue=$IFDUE" >> "$GITHUB_OUTPUT"
-          echo "Plan: stocks=$STOCKS crypto=$CRYPTO $IFDUE"
+          echo "crypto_ifdue=$CRYPTO_IFDUE" >> "$GITHUB_OUTPUT"
+          echo "Plan: stocks=$STOCKS $IFDUE crypto=$CRYPTO $CRYPTO_IFDUE"
 
       - name: Load saved candles (the 'data' branch)
         run: |
@@ -103,7 +99,7 @@ jobs:
         id: crypto
         if: steps.plan.outputs.crypto == 'true'
         continue-on-error: true
-        run: python -m scanner crypto
+        run: python -m scanner crypto ${{ steps.plan.outputs.crypto_ifdue }}
 
       - name: Save results to the repository
         if: steps.stocks.outputs.ran == 'true' || steps.crypto.outputs.ran == 'true'

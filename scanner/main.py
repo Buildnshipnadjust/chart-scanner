@@ -1,7 +1,10 @@
 """Entry point.
 
-    python -m scanner stocks [--if-due] [--limit N] [--no-alerts]
-    python -m scanner crypto [--limit N] [--no-alerts]
+    python -m scanner stocks [--auto | --if-due | --intraday] [--limit N] [--no-alerts]
+    python -m scanner crypto [--if-due] [--limit N] [--no-alerts]
+
+GitHub's scheduler often starts runs hours late or drops them, so the workflow starts a run every
+30 minutes and --auto / --if-due decide here whether a scan is actually due.
 """
 from __future__ import annotations
 
@@ -49,6 +52,38 @@ def stocks_due(prev: dict | None) -> tuple[bool, str]:
         # A manual run during market hours doesn't count: today's final candle came after it.
         if (last.hour, last.minute) >= (16, 20):
             return False, "already scanned after today's close"
+    return True, "due"
+
+
+INTRADAY_GAP_MIN = 50      # at most one intraday stocks scan per ~hour
+CRYPTO_GAP_MIN = 225       # crypto: about every 4 hours (3h45m leaves room for scheduler jitter)
+
+
+def _minutes_since(prev: dict | None) -> float | None:
+    if not prev or not prev.get("generated_at"):
+        return None
+    last = datetime.fromisoformat(prev["generated_at"].replace("Z", "+00:00"))
+    return (now_utc() - last).total_seconds() / 60
+
+
+def stocks_auto(prev: dict | None) -> tuple[str | None, str]:
+    """Pick the stocks scan to run now: 'final' after the close, 'intraday' while the market is open, or None."""
+    due, why = stocks_due(prev)
+    if due:
+        return "final", "after-close scan is due"
+    ok, why_open = intraday_due()
+    if not ok:
+        return None, why if "already" in why else why_open
+    age = _minutes_since(prev)
+    if age is not None and age < INTRADAY_GAP_MIN:
+        return None, f"last scan was only {age:.0f} minutes ago"
+    return "intraday", "market open"
+
+
+def crypto_due(prev: dict | None) -> tuple[bool, str]:
+    age = _minutes_since(prev)
+    if age is not None and age < CRYPTO_GAP_MIN:
+        return False, f"last crypto scan was {age:.0f} minutes ago"
     return True, "due"
 
 
@@ -133,7 +168,15 @@ def summarize(assets: list[dict]) -> dict:
 
 def run_stocks(cfg: dict, args) -> int:
     prev = read_json(DATA_DIR / "stocks.json")
-    if args.intraday:
+    if args.auto:
+        mode, why = stocks_auto(prev)
+        if mode is None:
+            log.info("Stocks scan skipped: %s", why)
+            _set_output("ran", "false")
+            return 0
+        log.info("Stocks scan: %s", why)
+        args.intraday = mode == "intraday"
+    elif args.intraday:
         due, why = intraday_due()
         if not due:
             log.info("Intraday stocks scan skipped: %s", why)
@@ -182,6 +225,12 @@ def run_stocks(cfg: dict, args) -> int:
 
 def run_crypto(cfg: dict, args) -> int:
     prev = read_json(DATA_DIR / "crypto.json")
+    if args.if_due:
+        due, why = crypto_due(prev)
+        if not due:
+            log.info("Crypto scan skipped: %s", why)
+            _set_output("ran", "false")
+            return 0
     t0 = time.time()
     state = load_state()
     failures, warnings, stats = [], [], {}
@@ -250,7 +299,9 @@ def main(argv=None) -> int:
     setup_logging()
     ap = argparse.ArgumentParser(prog="scanner")
     ap.add_argument("kind", choices=["stocks", "crypto"])
-    ap.add_argument("--if-due", action="store_true", help="stocks: only run if the US market closed and not yet scanned")
+    ap.add_argument("--if-due", action="store_true",
+                    help="stocks: only run if the US market closed and not yet scanned; crypto: only if ~4h since last scan")
+    ap.add_argument("--auto", action="store_true", help="stocks: after-close scan if due, else hourly intraday scan if open")
     ap.add_argument("--intraday", action="store_true", help="stocks: hourly scan during US trading hours")
     ap.add_argument("--limit", type=int, default=0, help="scan only the first N assets (testing)")
     ap.add_argument("--no-alerts", action="store_true")
