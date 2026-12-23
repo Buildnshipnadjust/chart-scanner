@@ -189,7 +189,6 @@ global:
         - {yahoo: "^DJI", sym: "DOW JONES", name: "Dow Jones", market: US}
         - {yahoo: "^VIX", sym: "VIX", name: "Volatility Index", market: US, inverse: true}
         - {yahoo: "^KS11", sym: "KOSPI", name: "South Korea", market: KR}
-        - {yahoo: "^KS200", sym: "KOSPI 200", name: "South Korea Top 200", market: KR}
         - {yahoo: "^KQ11", sym: "KOSDAQ", name: "South Korea Tech", market: KR}
         - {yahoo: "^N225", sym: "NIKKEI 225", name: "Japan", market: JP}
         - {yahoo: "^HSI", sym: "HANG SENG", name: "Hong Kong", market: HK}
