@@ -28,6 +28,8 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Scan 60 stocks
         run: python -m scanner stocks --limit 60 --no-alerts
+      - name: Scan ETFs, indices and Korean stocks
+        run: python -m scanner.markets --no-alerts
       - name: Scan top 100 crypto
         run: python -m scanner crypto --no-alerts
       - name: Summary
@@ -35,7 +37,7 @@ jobs:
         run: |
           python - <<'PY'
           import json, os
-          for k in ("stocks", "crypto"):
+          for k in ("stocks", "global", "crypto"):
               p = os.path.join(os.environ["DATA_DIR"], f"{k}.json")
               if not os.path.exists(p):
                   print(k, "NO OUTPUT"); continue
@@ -46,6 +48,9 @@ jobs:
               print("   failures:", d["failures"][:40])
               for a in d["assets"][:5]:
                   print("   top:", a["sym"], a["score"], a["label"], a["src"], a["ck"])
+              if k == "global":
+                  for a in d["assets"]:
+                      print("   ", a["key"], a["sym"], a["cur"], a["price"], a["chg"], a["score"], a["bar"], a["val"].get("sma_slow"), a["forming"])
           PY
       - uses: actions/upload-artifact@v7
         if: always()

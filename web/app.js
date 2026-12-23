@@ -1,9 +1,11 @@
-/* Market Scanner PWA: reads data/stocks.json and data/crypto.json produced by the GitHub Actions scanner. */
+/* Market Scanner PWA: reads data/stocks.json, data/global.json and data/crypto.json produced by the GitHub Actions scanner. */
 (function () {
   'use strict';
 
   const LABELS = ['Strong Bullish', 'Bullish', 'Neutral', 'Bearish', 'Strong Bearish'];
   const LCLASS = { 'Strong Bullish': 'sb', 'Bullish': 'b', 'Neutral': 'n', 'Bearish': 'br', 'Strong Bearish': 'sbr' };
+  const KINDS = ['stocks', 'global', 'crypto'];
+  const UNIVERSE = { stocks: 'S&P 500 stocks', global: 'ETFs, indices and Korean stocks', crypto: 'top coins' };
   const LCOLOR = { sb: '#15803d', b: '#4d9a5e', n: '#5b6270', br: '#b0524e', sbr: '#b91c1c' };
   const SHORT = {
     above_sma_fast: 'Above 50-day avg', below_sma_fast: 'Below 50-day avg',
@@ -25,7 +27,7 @@
   const state = {
     tab: localStorage.getItem('tab') || 'stocks',
     filter: 'all', sector: '', q: '',
-    data: { stocks: null, crypto: null },
+    data: { stocks: null, global: null, crypto: null },
     range: Number(localStorage.getItem('range') || 180),
     tf: localStorage.getItem('tf') || 'D',
     chart: null, current: null,
@@ -34,11 +36,12 @@
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  function fmtPrice(p) {
+  // cur: currency sign; '' for index points. Won and yen have no cents.
+  function fmtPrice(p, cur = '$') {
     if (p == null || isNaN(p)) return '–';
     const a = Math.abs(p);
-    const d = a >= 1000 ? 2 : a >= 1 ? 2 : a >= 0.01 ? 4 : 8;
-    return '$' + p.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+    const d = cur === '₩' || cur === '¥' ? 0 : a >= 1 ? 2 : a >= 0.01 ? 4 : 8;
+    return cur + p.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
   }
   const fmtPct = (c) => (c == null ? '' : (c >= 0 ? '+' : '') + c.toFixed(2) + '%');
   const setupDir = (a) => (a.setup ? a.setup.dir : null);
@@ -70,7 +73,7 @@
     const d = state.data[state.tab];
     document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === state.tab));
     const sectorSel = $('sector');
-    sectorSel.hidden = state.tab !== 'stocks';
+    sectorSel.hidden = state.tab === 'crypto';
 
     if (!d) { $('list').innerHTML = ''; $('updated').textContent = 'Loading…'; return; }
     if (d.error || !d.assets) {
@@ -82,25 +85,25 @@
       return;
     }
 
-    // updated + staleness (stocks: >4 days, crypto: >12 hours)
+    // updated + staleness (stocks and global: >4 days, crypto: >12 hours)
     const ageH = (Date.now() - new Date(d.generated_at).getTime()) / 36e5;
-    const stale = state.tab === 'stocks' ? ageH > 96 : ageH > 12;
+    const stale = state.tab === 'crypto' ? ageH > 12 : ageH > 96;
     const up = $('updated');
     up.textContent = 'Updated ' + new Date(d.generated_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) +
       ' (' + timeAgo(d.generated_at) + ')' + (stale ? ' · may be out of date' : '') +
-      (state.tab === 'stocks' && d.intraday ? ' · Intraday: today\u2019s candle is still forming, signals can change by the close' : '');
+      (!d.intraday ? '' : state.tab === 'global' ? ' · Some markets are open: their candle is still forming' : ' · Intraday: today\u2019s candle is still forming, signals can change by the close');
     up.classList.toggle('stale', stale);
 
     // sectors
-    if (state.tab === 'stocks') {
+    if (state.tab !== 'crypto') {
       const sectors = [...new Set(d.assets.map((a) => a.sector).filter(Boolean))].sort();
       const cur = state.sector;
-      sectorSel.innerHTML = '<option value="">All sectors</option>' +
+      sectorSel.innerHTML = `<option value="">${state.tab === 'global' ? 'All groups' : 'All sectors'}</option>` +
         sectors.map((s) => `<option${s === cur ? ' selected' : ''}>${esc(s)}</option>`).join('');
     }
 
     // chip counts
-    const base = d.assets.filter((a) => state.tab !== 'stocks' || !state.sector || a.sector === state.sector);
+    const base = d.assets.filter((a) => state.tab === 'crypto' || !state.sector || a.sector === state.sector);
     document.querySelectorAll('.chip').forEach((c) => {
       const f = c.dataset.filter;
       const n = f === 'all' ? base.length : f === 'new' ? base.filter(isNew).length : f === 'div' ? base.filter(hasDiv).length : f === 'bullsetup' ? base.filter((a) => setupDir(a) === 'bull').length : f === 'bearsetup' ? base.filter((a) => setupDir(a) === 'bear').length : base.filter((a) => a.label === f).length;
@@ -134,7 +137,7 @@
     // status / failures
     const f = d.failures || [];
     const w = d.warnings || [];
-    $('status').innerHTML = `Scanned ${d.count} of ${d.universe} ${state.tab === 'stocks' ? 'S&P 500 stocks' : 'top coins'}` +
+    $('status').innerHTML = `Scanned ${d.count} of ${d.universe} ${esc(UNIVERSE[state.tab])}` +
       (f.length ? ` · ${f.length} with problems` : '') +
       (f.length || w.length ? `<details><summary>Details</summary><ul>${w.map((x) => `<li>${esc(x)}</li>`).join('')}${f.map((x) => `<li><b>${esc(x.symbol)}</b>: ${esc(x.reason)}</li>`).join('')}</ul></details>` : '');
   }
@@ -150,7 +153,7 @@
         <div class="sym">${esc(a.sym)}${isNew(a) ? '<span class="dot" title="New signal today"></span>' : ''}${a.stale ? '<span class="stale-tag">old data</span>' : ''}${a.setup ? `<span class="setup-tag ${a.setup.dir}">${a.setup.dir === 'bull' ? '▲' : '▼'} setup</span>` : ''}</div>
         <div class="${showNew ? 'newtxt' : 'name'}">${esc(showNew ? 'New: ' + newList.join(', ') : a.name)}</div>
       </div></div>
-      <div class="px"><div class="p">${fmtPrice(a.price)}</div><div class="c ${a.chg >= 0 ? 'up' : 'down'}">${fmtPct(a.chg)}</div></div>
+      <div class="px"><div class="p">${fmtPrice(a.price, a.cur)}</div><div class="c ${a.chg >= 0 ? 'up' : 'down'}">${fmtPct(a.chg)}</div></div>
       <div class="score-badge lbl-${cls}">${a.score > 0 ? '+' : ''}${a.score}<small>${esc(a.label.replace('Strong ', 'Strong\u00a0'))}</small></div>
     </li>`;
   }
@@ -175,18 +178,22 @@
     $('dName').textContent = [a.name, a.sector, a.rank ? '#' + a.rank + ' by market cap' : ''].filter(Boolean).join(' · ');
     $('dScore').className = 'score-badge big lbl-' + cls;
     $('dScore').textContent = (a.score > 0 ? '+' : '') + a.score;
-    $('dPrice').textContent = fmtPrice(a.price);
+    $('dPrice').textContent = fmtPrice(a.price, a.cur);
     $('dChg').className = a.chg >= 0 ? 'up' : 'down';
     $('dChg').textContent = fmtPct(a.chg) + (kind === 'crypto' ? ' 24h' : ' day');
     $('dLabel').textContent = a.label;
     $('dLabel').style.background = LCOLOR[cls];
+
+    // inverse funds: bullish here means bearish for the market behind it
+    $('dInverse').hidden = !a.inverse;
+    $('dForming').hidden = !a.forming;
 
     // setup
     const su = a.setup;
     if (su) {
       const bull = su.dir === 'bull';
       const names = su.ids.map((i) => esc(shortName(i))).join(', ');
-      const tg = (su.targets || []).map((t) => `<li>${esc(t.label)}: <b>${fmtPrice(t.v)}</b> <span class="${t.pct >= 0 ? 'up' : 'down'}">(${t.pct > 0 ? '+' : ''}${t.pct}%)</span></li>`).join('');
+      const tg = (su.targets || []).map((t) => `<li>${esc(t.label)}: <b>${fmtPrice(t.v, a.cur)}</b> <span class="${t.pct >= 0 ? 'up' : 'down'}">(${t.pct > 0 ? '+' : ''}${t.pct}%)</span></li>`).join('');
       $('dSetup').innerHTML = `<h3 class="${bull ? 'up' : 'down'}">${bull ? '▲ Bullish setup' : '▼ Bearish setup'}</h3>
         <p>${names}.${su.against_trend ? (bull ? ' The overall trend is still down, so this is a <b>bounce / reversal</b> setup: it goes against the trend and carries more risk.' : ' The overall trend is still up, so this is a <b>pullback / reversal</b> setup against the trend.') : ' It agrees with the overall trend.'}</p>
         ${tg ? `<p class="tg-title">${bull ? 'Possible upside levels' : 'Possible downside levels'}:</p><ul class="targets">${tg}</ul>` : ''}`;
@@ -227,11 +234,11 @@
     const p = state.current.params;
     const rows = [
       ['RSI (14)', v.rsi],
-      [p.sma_fast + '-day average', v.sma_fast != null ? fmtPrice(v.sma_fast) : null],
-      [p.sma_slow + '-day average', v.sma_slow != null ? fmtPrice(v.sma_slow) : null],
+      [p.sma_fast + '-day average', v.sma_fast != null ? fmtPrice(v.sma_fast, a.cur) : null],
+      [p.sma_slow + '-day average', v.sma_slow != null ? fmtPrice(v.sma_slow, a.cur) : null],
       ['MACD / signal', v.macd != null ? `${v.macd} / ${v.macd_signal}` : null],
       ['Volume vs 20-day avg', v.volume_ratio != null ? v.volume_ratio + 'x' : null],
-      ['Bollinger band', v.bb_lower != null ? `${fmtPrice(v.bb_lower)} – ${fmtPrice(v.bb_upper)}` : null],
+      ['Bollinger band', v.bb_lower != null ? `${fmtPrice(v.bb_lower, a.cur)} – ${fmtPrice(v.bb_upper, a.cur)}` : null],
       ['Last candle', a.bar],
       ['Data source', a.src + (a.stale ? ' (old data)' : '')],
     ];
@@ -373,7 +380,7 @@
     state.chart = chart;
 
     const last = c.c[c.c.length - 1] || 1;
-    const precision = last >= 1 ? 2 : last >= 0.01 ? 4 : 8;
+    const precision = cur.a.cur === '₩' || cur.a.cur === '¥' ? 0 : last >= 1 ? 2 : last >= 0.01 ? 4 : 8;
     const priceFormat = { type: 'price', precision, minMove: Math.pow(10, -precision) };
     const up = col('--up'), down = col('--down'), accent = col('--accent');
     const quiet = { priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false };
@@ -497,21 +504,23 @@
     const cur = state.current;
     if (!cur) return '';
     const a = cur.a, v = a.val || {}, p = cur.params || {};
-    const kind = cur.kind === 'crypto' ? 'cryptocurrency' : 'stock';
+    const kind = cur.kind === 'crypto' ? 'cryptocurrency' : cur.kind === 'global' ? 'market' : 'stock';
     const lines = [];
     lines.push(`I'm looking at ${a.name} (${a.sym}), a ${kind}${a.sector ? ' in ' + a.sector : ''}, in my automated technical scanner (daily candles).`);
-    lines.push(`Price: ${fmtPrice(a.price)} (${fmtPct(a.chg)}). Scanner score: ${a.score > 0 ? '+' : ''}${a.score} on a -100..+100 scale = ${a.label}. Last candle: ${a.bar}.`);
+    lines.push(`Price: ${fmtPrice(a.price, a.cur)} (${fmtPct(a.chg)}). Scanner score: ${a.score > 0 ? '+' : ''}${a.score} on a -100..+100 scale = ${a.label}. Last candle: ${a.bar}.`);
+    if (a.inverse) lines.push('Note: this normally rises when stocks fall, so a bullish reading here is a bearish sign for the stock market.');
+    if (a.forming) lines.push('Its market is open now, so the last candle is not finished.');
     lines.push('');
     lines.push('Signals that fired (points added to the score):');
     for (const s of a.sig) lines.push(`- [${s.pts > 0 ? '+' : ''}${s.pts}] ${s.cat}: ${s.text}`);
     lines.push('');
     const k = [];
     if (v.rsi != null) k.push(`RSI(14) ${v.rsi}`);
-    if (v.sma_fast != null) k.push(`${p.sma_fast || 50}-day SMA ${fmtPrice(v.sma_fast)}`);
-    if (v.sma_slow != null) k.push(`${p.sma_slow || 200}-day SMA ${fmtPrice(v.sma_slow)}`);
+    if (v.sma_fast != null) k.push(`${p.sma_fast || 50}-day SMA ${fmtPrice(v.sma_fast, a.cur)}`);
+    if (v.sma_slow != null) k.push(`${p.sma_slow || 200}-day SMA ${fmtPrice(v.sma_slow, a.cur)}`);
     if (v.macd != null) k.push(`MACD ${v.macd} vs signal ${v.macd_signal}`);
     if (v.volume_ratio != null) k.push(`volume ${v.volume_ratio}x its 20-day average`);
-    if (v.bb_lower != null) k.push(`Bollinger Bands ${fmtPrice(v.bb_lower)} to ${fmtPrice(v.bb_upper)}`);
+    if (v.bb_lower != null) k.push(`Bollinger Bands ${fmtPrice(v.bb_lower, a.cur)} to ${fmtPrice(v.bb_upper, a.cur)}`);
     if (k.length) lines.push('Key numbers: ' + k.join('; ') + '.');
     const c = cur.daily;
     if (c && c.c && c.c.length) {
@@ -519,10 +528,10 @@
       const closes = c.c.slice(from).map((x) => +x.toPrecision(5));
       lines.push(`Last ${closes.length} daily closes (${c.d[from]} to ${c.d[n - 1]}): ${closes.join(', ')}.`);
       const yr = c.c.slice(Math.max(0, n - 252));
-      lines.push(`52-week range: ${fmtPrice(Math.min(...yr))} to ${fmtPrice(Math.max(...yr))}.`);
+      lines.push(`52-week range: ${fmtPrice(Math.min(...yr), a.cur)} to ${fmtPrice(Math.max(...yr), a.cur)}.`);
     }
     if (a.setup) {
-      const t = (a.setup.targets || []).map((x) => `${x.label} ${fmtPrice(x.v)} (${x.pct > 0 ? '+' : ''}${x.pct}%)`).join('; ');
+      const t = (a.setup.targets || []).map((x) => `${x.label} ${fmtPrice(x.v, a.cur)} (${x.pct > 0 ? '+' : ''}${x.pct}%)`).join('; ');
       lines.push(`The scanner flags a ${a.setup.dir === 'bull' ? 'bullish' : 'bearish'} setup (${a.setup.ids.map(shortName).join(', ')})${a.setup.against_trend ? ' that goes against the main trend' : ''}.` + (t ? ` Levels: ${t}.` : ''));
     }
     lines.push('');
@@ -536,7 +545,7 @@
   function route() {
     const h = decodeURIComponent(location.hash.slice(1));
     const [kind, key] = h.split('/');
-    if (kind === 'stocks' || kind === 'crypto') {
+    if (KINDS.includes(kind)) {
       if (state.tab !== kind) { state.tab = kind; state.sector = ''; localStorage.setItem('tab', kind); }
       if (key) { openDetail(kind, key); return; }
     }
@@ -608,7 +617,7 @@
     window.addEventListener('hashchange', () => { state.cameFromList = !!state.lastWasList; state.lastWasList = !location.hash.includes('/'); route(); });
     document.addEventListener('visibilitychange', async () => {
       if (document.visibilityState === 'visible') {
-        await Promise.all([load('stocks'), load('crypto')]);
+        await Promise.all(KINDS.map(load));
         if (!state.current) renderList();
       }
     });
@@ -624,7 +633,7 @@
     state.lastWasList = !location.hash.includes('/');
     if (!location.hash) history.replaceState(null, '', '#' + state.tab);
     route();
-    await Promise.all([load('stocks'), load('crypto')]);
+    await Promise.all(KINDS.map(load));
     route();
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   }

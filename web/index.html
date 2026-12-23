@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Market Scanner</title>
-  <meta name="description" content="Daily technical scan of S&P 500 stocks and the top 100 cryptocurrencies.">
+  <meta name="description" content="Daily technical scan of S&P 500 stocks, global ETFs and indices, Korean stocks and the top 100 cryptocurrencies.">
   <meta name="theme-color" content="#0f1115" id="themeColor">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="style.css?v=5">
+  <link rel="stylesheet" href="style.css?v=6">
   <script>
     // Apply the saved theme before first paint (no flash).
     (function () {
@@ -37,6 +37,7 @@
 
     <nav class="tabs" role="tablist">
       <button role="tab" data-tab="stocks" class="tab">Stocks</button>
+      <button role="tab" data-tab="global" class="tab">Global</button>
       <button role="tab" data-tab="crypto" class="tab">Crypto</button>
     </nav>
 
@@ -63,7 +64,7 @@
       <footer class="foot">
         <div id="status"></div>
         <p class="nfa">⚠️ Not financial advice. Automated technical signals only; they can be wrong. Prices may be delayed.
-          App version 5. Charts by <a href="https://www.tradingview.com/lightweight-charts/" target="_blank" rel="noopener">TradingView Lightweight Charts</a>.</p>
+          App version 6. Charts by <a href="https://www.tradingview.com/lightweight-charts/" target="_blank" rel="noopener">TradingView Lightweight Charts</a>.</p>
       </footer>
     </main>
 
@@ -95,11 +96,14 @@
         </div>
       </div>
       <div id="chart" class="chart"></div>
+      <div id="dForming" class="chart-note" hidden>This market is open: today’s candle is still forming, signals can change by the close.</div>
       <div id="chartNote" class="chart-note"></div>
       <p class="chart-help">On the chart: arrows and labels mark crosses, breakouts and volume spikes; dashed lines are the broken 20/55-day levels;
         thick lines connect the two swings of a divergence on both the price and the RSI panel;
         LS / H / RS mark a head &amp; shoulders with its neckline (dashed) and target (dotted). Green = bullish, red = bearish.
         Panels below the price: RSI (dashed lines at 70 and 30) and MACD.</p>
+      <div id="dInverse" class="card inverse-note" hidden><b>Moves opposite to stocks.</b> This normally rises when the market behind it falls,
+        so a bullish score here is a bearish sign for stocks, and the other way round.</div>
       <div id="dSetup" class="card"></div>
       <div class="card ask-card">
         <h3>Ask Claude about this chart</h3>
@@ -133,6 +137,6 @@
   </div>
 
   <script src="lib/lightweight-charts.standalone.production.js" defer></script>
-  <script src="app.js?v=5" defer></script>
+  <script src="app.js?v=6" defer></script>
 </body>
 </html>

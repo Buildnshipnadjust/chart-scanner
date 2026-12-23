@@ -12,9 +12,9 @@ on:
   workflow_dispatch:          # the "Run workflow" button in the Actions tab
     inputs:
       scan:
-        description: "What to scan"
+        description: "What to scan (both = everything)"
         type: choice
-        options: [both, stocks, crypto, app-only]
+        options: [both, stocks, global, crypto, app-only]
         default: both
   push:
     branches: [main]
@@ -68,6 +68,18 @@ jobs:
           echo "crypto_ifdue=$CRYPTO_IFDUE" >> "$GITHUB_OUTPUT"
           echo "Plan: stocks=$STOCKS $IFDUE crypto=$CRYPTO $CRYPTO_IFDUE"
 
+      - name: Decide on the Global tab (ETFs, indices, Korean stocks)
+        id: gplan
+        # Every scheduled run asks; the scanner skips it when no market moved since the last scan.
+        run: |
+          GLOBAL=false; IFDUE=""
+          case "${{ github.event_name }}-${{ inputs.scan }}" in
+            schedule-*) GLOBAL=true; IFDUE="--if-due" ;;
+            workflow_dispatch-both|workflow_dispatch-global) GLOBAL=true ;;
+          esac
+          echo "run=$GLOBAL" >> "$GITHUB_OUTPUT"
+          echo "ifdue=$IFDUE" >> "$GITHUB_OUTPUT"
+
       - name: Load saved candles (the 'data' branch)
         run: |
           if git fetch --depth 1 origin data:refs/remotes/origin/data 2>/dev/null; then
@@ -79,14 +91,14 @@ jobs:
           fi
 
       - name: Set up Python
-        if: steps.plan.outputs.stocks == 'true' || steps.plan.outputs.crypto == 'true'
+        if: steps.plan.outputs.stocks == 'true' || steps.plan.outputs.crypto == 'true' || steps.gplan.outputs.run == 'true'
         uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
 
       - name: Install packages
-        if: steps.plan.outputs.stocks == 'true' || steps.plan.outputs.crypto == 'true'
+        if: steps.plan.outputs.stocks == 'true' || steps.plan.outputs.crypto == 'true' || steps.gplan.outputs.run == 'true'
         run: pip install -r requirements.txt
 
       - name: Scan stocks
@@ -95,6 +107,12 @@ jobs:
         continue-on-error: true
         run: python -m scanner stocks ${{ steps.plan.outputs.ifdue }}
 
+      - name: Scan ETFs, indices and Korean stocks
+        id: global
+        if: steps.gplan.outputs.run == 'true'
+        continue-on-error: true
+        run: python -m scanner.markets ${{ steps.gplan.outputs.ifdue }}
+
       - name: Scan crypto
         id: crypto
         if: steps.plan.outputs.crypto == 'true'
@@ -102,7 +120,7 @@ jobs:
         run: python -m scanner crypto ${{ steps.plan.outputs.crypto_ifdue }}
 
       - name: Save results to the repository
-        if: steps.stocks.outputs.ran == 'true' || steps.crypto.outputs.ran == 'true'
+        if: steps.stocks.outputs.ran == 'true' || steps.global.outputs.ran == 'true' || steps.crypto.outputs.ran == 'true'
         run: |
           git config user.name  "market-scanner-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -124,7 +142,7 @@ jobs:
         id: done
         if: always()
         run: |
-          if [ "${{ steps.stocks.outputs.ran }}" = "true" ] || [ "${{ steps.crypto.outputs.ran }}" = "true" ] \
+          if [ "${{ steps.stocks.outputs.ran }}" = "true" ] || [ "${{ steps.global.outputs.ran }}" = "true" ] || [ "${{ steps.crypto.outputs.ran }}" = "true" ] \
              || [ "${{ github.event_name }}" = "push" ] || [ "${{ inputs.scan }}" = "app-only" ]; then
             rm -rf _site && mkdir -p _site/data
             cp -r web/* _site/
@@ -153,7 +171,7 @@ jobs:
         run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/scan.yml/enable" --silent || true
 
       - name: Report scan problems
-        if: steps.stocks.outcome == 'failure' || steps.crypto.outcome == 'failure'
+        if: steps.stocks.outcome == 'failure' || steps.global.outcome == 'failure' || steps.crypto.outcome == 'failure'
         run: |
           echo "::warning::A scan reported a problem. Open the step logs above for details. The app keeps showing the last good results."
 

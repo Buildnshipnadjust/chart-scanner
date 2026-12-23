@@ -61,6 +61,8 @@ decides what is due. A check with nothing to do takes under a minute.
 
 ## Using the app
 
+* The **Global** tab has ETFs (countries, sectors, leveraged), indices and Korean stocks. Use the menu next to the
+  search box to pick a group. It updates about hourly while the US or Korean market is open, and after each closes.
 * Tap an asset to open its chart. Use **Daily / Weekly / Monthly** to switch candle size. Signal drawings (divergence
   lines, broken levels, markers) are shown on the **Daily** chart.
 * **⟋ Divergence** in the filter row lists assets with a fresh RSI divergence.
@@ -104,6 +106,9 @@ All rules and weights live in **`config.yaml`**. To change them:
 1. Open `config.yaml` in the repo and click the ✏️ pencil icon.
 2. Change a number (each line has a comment explaining it).
 3. Click **Commit changes**. The next scan uses the new values.
+
+To add or remove an ETF, index or Korean stock, edit the list under **`global:`** in the same file. Copy a line and
+change the ticker to the one shown on finance.yahoo.com.
 
 ## Troubleshooting
 

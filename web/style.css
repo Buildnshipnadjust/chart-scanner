@@ -160,3 +160,4 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .setup-card p { margin: 4px 0; font-size: 14px; }
 .setup-card .tg-title { margin-top: 8px; color: var(--fg2); font-size: 13px; }
 .targets { margin: 4px 0 0; padding-left: 18px; font-size: 14px; }
+.inverse-note { background: var(--warn-bg); color: var(--warn-fg); border-color: transparent; font-size: 13px; }
