@@ -116,6 +116,108 @@ data:
     exclude_symbols: []
     max_price_mismatch_pct: 15    # reject an exchange price that differs this much from CoinGecko
 
+# ---------------- GLOBAL TAB: ETFs, indices, Korean stocks ----------------
+# Add a line to add an asset, delete a line to remove one. "yahoo" is the ticker on finance.yahoo.com
+# (Korean stocks end in .KS). "sym" is the short name shown in the app (default: the Yahoo ticker).
+# "inverse: true" = it normally rises when stocks fall; the app shows a warning on its page.
+global:
+  scan_gap_minutes: 50            # at most about one scan per hour while a market below is open
+  scan_when_open: [US, KR]        # these markets trigger scans; the others are refreshed along with them
+  markets:                        # local trading hours and price currency
+    US: {tz: America/New_York, open: "09:30", close: "16:00", currency: "$"}
+    KR: {tz: Asia/Seoul, open: "09:00", close: "15:30", currency: "₩"}
+    JP: {tz: Asia/Tokyo, open: "09:00", close: "15:30", currency: "¥"}
+    HK: {tz: Asia/Hong_Kong, open: "09:30", close: "16:00", currency: "HK$"}
+    EU: {tz: Europe/Berlin, open: "09:00", close: "17:30", currency: "€"}
+  groups:
+    - name: "US index ETFs"
+      market: US
+      assets:
+        - {yahoo: "SPY", name: "S&P 500"}
+        - {yahoo: "QQQ", name: "Nasdaq 100"}
+        - {yahoo: "IWM", name: "Russell 2000"}
+        - {yahoo: "DIA", name: "Dow Jones"}
+    - name: "Country ETFs"
+      market: US
+      assets:
+        - {yahoo: "EWY", name: "South Korea"}
+        - {yahoo: "EWJ", name: "Japan"}
+        - {yahoo: "EWZ", name: "Brazil"}
+        - {yahoo: "KSTR", name: "China Tech (STAR 50)"}
+        - {yahoo: "FXI", name: "China Large Caps"}
+        - {yahoo: "KWEB", name: "China Internet"}
+        - {yahoo: "EWT", name: "Taiwan"}
+        - {yahoo: "INDA", name: "India"}
+        - {yahoo: "EWG", name: "Germany"}
+        - {yahoo: "VGK", name: "Europe"}
+        - {yahoo: "EEM", name: "Emerging Markets"}
+    - name: "Sector & theme ETFs"
+      market: US
+      assets:
+        - {yahoo: "XLE", name: "Energy"}
+        - {yahoo: "DRAM", name: "Memory Chips"}
+        - {yahoo: "URNM", name: "Uranium Miners"}
+        - {yahoo: "SMH", name: "Semiconductors"}
+        - {yahoo: "XLK", name: "Technology"}
+        - {yahoo: "XLF", name: "Financials"}
+        - {yahoo: "XLV", name: "Health Care"}
+        - {yahoo: "XLI", name: "Industrials"}
+        - {yahoo: "XLY", name: "Consumer Discretionary"}
+        - {yahoo: "XLP", name: "Consumer Staples"}
+        - {yahoo: "XLU", name: "Utilities"}
+        - {yahoo: "XLB", name: "Materials"}
+        - {yahoo: "XLRE", name: "Real Estate"}
+        - {yahoo: "XLC", name: "Communication Services"}
+        - {yahoo: "GDX", name: "Gold Miners"}
+        - {yahoo: "GLD", name: "Gold"}
+        - {yahoo: "SLV", name: "Silver"}
+        - {yahoo: "USO", name: "Oil"}
+    - name: "Leveraged & inverse ETFs"
+      market: US
+      assets:
+        - {yahoo: "SOXL", name: "3x Semiconductors"}
+        - {yahoo: "SOXS", name: "-3x Semiconductors", inverse: true}
+        - {yahoo: "TQQQ", name: "3x Nasdaq 100"}
+        - {yahoo: "SQQQ", name: "-3x Nasdaq 100", inverse: true}
+        - {yahoo: "KORU", name: "3x South Korea"}
+        - {yahoo: "UVXY", name: "1.5x VIX Futures", inverse: true}
+    - name: "Indices"
+      points: true               # index levels are points, not money
+      assets:
+        - {yahoo: "^GSPC", sym: "S&P 500 INDEX", name: "S&P 500", market: US}
+        - {yahoo: "^NDX", sym: "NASDAQ 100", name: "Nasdaq 100", market: US}
+        - {yahoo: "^DJI", sym: "DOW JONES", name: "Dow Jones", market: US}
+        - {yahoo: "^VIX", sym: "VIX", name: "Volatility Index", market: US, inverse: true}
+        - {yahoo: "^KS11", sym: "KOSPI", name: "South Korea", market: KR}
+        - {yahoo: "^KS200", sym: "KOSPI 200", name: "South Korea Top 200", market: KR}
+        - {yahoo: "^KQ11", sym: "KOSDAQ", name: "South Korea Tech", market: KR}
+        - {yahoo: "^N225", sym: "NIKKEI 225", name: "Japan", market: JP}
+        - {yahoo: "^HSI", sym: "HANG SENG", name: "Hong Kong", market: HK}
+        - {yahoo: "^STOXX50E", sym: "EURO STOXX 50", name: "Eurozone", market: EU}
+        - {yahoo: "^GDAXI", sym: "DAX", name: "Germany", market: EU}
+    - name: "Korean stocks & funds"
+      market: KR
+      assets:
+        - {yahoo: "005930.KS", sym: "SAMSUNG", name: "Samsung Electronics"}
+        - {yahoo: "000660.KS", sym: "SKHYNIX", name: "SK Hynix"}
+        - {yahoo: "005380.KS", sym: "HYUNDAI", name: "Hyundai Motor"}
+        - {yahoo: "035420.KS", sym: "NAVER", name: "NAVER"}
+        - {yahoo: "042700.KS", sym: "HANMI", name: "Hanmi Semiconductor"}
+        - {yahoo: "066570.KS", sym: "LGELECTRONICS", name: "LG Electronics"}
+        - {yahoo: "009150.KS", sym: "SAMSUNGEM", name: "Samsung Electro-Mechanics"}
+        - {yahoo: "069500.KS", sym: "KODEX200", name: "KODEX 200 ETF"}
+        - {yahoo: "SKHY", name: "SK Hynix ADR (US-listed)", market: US}
+        - {yahoo: "000270.KS", sym: "KIA", name: "Kia"}
+        - {yahoo: "373220.KS", sym: "LGENERGY", name: "LG Energy Solution"}
+        - {yahoo: "207940.KS", sym: "SAMSUNGBIO", name: "Samsung Biologics"}
+        - {yahoo: "006400.KS", sym: "SAMSUNGSDI", name: "Samsung SDI"}
+        - {yahoo: "051910.KS", sym: "LGCHEM", name: "LG Chem"}
+        - {yahoo: "005490.KS", sym: "POSCO", name: "POSCO Holdings"}
+        - {yahoo: "035720.KS", sym: "KAKAO", name: "Kakao"}
+        - {yahoo: "068270.KS", sym: "CELLTRION", name: "Celltrion"}
+        - {yahoo: "012450.KS", sym: "HANWHA", name: "Hanwha Aerospace"}
+        - {yahoo: "105560.KS", sym: "KBFINANCIAL", name: "KB Financial"}
+
 # ---------------- ALERTS (optional) ----------------
 # Alerts fire when an asset NEWLY becomes Strong Bullish or Strong Bearish.
 # Turn on by adding a secret (see docs/SETUP.md):

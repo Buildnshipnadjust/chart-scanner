@@ -1,6 +1,6 @@
 # Market Scanner
 
-A free, fully automated technical scanner for **all S&P 500 stocks** and the **top 100 cryptocurrencies**,
+A free, fully automated technical scanner for **all S&P 500 stocks**, **global ETFs, indices and Korean stocks**, and the **top 100 cryptocurrencies**,
 with a phone app you can install on Android.
 
 **App:** https://buildnshipnadjust.github.io/chart-scanner/
@@ -29,13 +29,14 @@ Every rule, weight and threshold is in [`config.yaml`](config.yaml).
 
 ```
 GitHub Actions (schedule)
-   │  python -m scanner stocks / crypto
+   │  python -m scanner stocks / crypto,  python -m scanner.markets
    ├─ S&P 500 list ── Wikipedia (weekly), backup: GitHub datasets mirror, then last saved list
    ├─ Stock candles ─ Yahoo Finance (yfinance), batches + retries + cache; backup: Stooq (optional key)
+   ├─ Global list ─── config.yaml, section `global`; candles from Yahoo Finance (Korea: .KS tickers)
    ├─ Crypto list ─── CoinGecko Demo API (top 100, no stablecoins / wrapped / staked tokens)
    ├─ Crypto candles  Kraken → Coinbase → CoinGecko daily closes (line chart)
    │
-   ├─ data/stocks.json, data/crypto.json   → committed to main (scores, signals, changes)
+   ├─ data/stocks.json, global.json, crypto.json → committed to main (scores, signals, changes)
    ├─ candles + state                      → `data` branch, overwritten each run (repo stays small)
    └─ web/ + data                          → published to GitHub Pages (the app)
 ```
@@ -54,6 +55,7 @@ scanner/
   signals.py                scoring rules → plain-language signals
   indicators.py             SMA, EMA, RSI, MACD, Bollinger Bands
   stocks.py                 S&P 500 list + Yahoo/Stooq downloads
+  markets.py                Global tab: ETFs, indices, Korean stocks, per-market trading hours
   crypto.py                 CoinGecko list + Kraken/Coinbase/CoinGecko candles
   alerts.py                 optional ntfy / Telegram alerts
   common.py                 HTTP retries, storage helpers

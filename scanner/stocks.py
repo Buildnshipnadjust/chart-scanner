@@ -99,8 +99,12 @@ def _stooq(sym: str, api_key: str, days: int) -> pd.DataFrame | None:
     return df
 
 
-def fetch_all(symbols: list[str], cfg: dict, failures: list, stats: dict) -> dict[str, tuple[pd.DataFrame, str, bool]]:
-    """Return {symbol: (df, source, stale)} for every symbol that has usable data."""
+def fetch_all(symbols: list[str], cfg: dict, failures: list, stats: dict, kind: str = "stocks",
+              to_yahoo=yahoo_symbol, on_stooq=lambda s: True) -> dict[str, tuple[pd.DataFrame, str, bool]]:
+    """Return {symbol: (df, source, stale)} for every symbol that has usable data.
+
+    kind: candle folder. to_yahoo: our symbol -> Yahoo ticker. on_stooq: which symbols the US-only Stooq backup covers.
+    """
     sc = cfg["data"]["stocks"]
     hist_days = cfg["data"]["history_days"]
     results: dict[str, tuple[pd.DataFrame, str, bool]] = {}
@@ -109,7 +113,7 @@ def fetch_all(symbols: list[str], cfg: dict, failures: list, stats: dict) -> dic
     full, incremental = [], []
     today = pd.Timestamp(now_utc().date())
     for s in symbols:
-        df = candles_to_df(read_json(candle_path("stocks", s)))
+        df = candles_to_df(read_json(candle_path(kind, s)))
         long_enough = df is not None and (df.index[0] <= today - pd.Timedelta(days=hist_days - 30))
         if df is not None and long_enough and (today - df.index[-1]).days <= 20:
             cached[s] = df
@@ -121,7 +125,7 @@ def fetch_all(symbols: list[str], cfg: dict, failures: list, stats: dict) -> dic
 
     def run_batches(syms: list[str], period: str) -> dict[str, pd.DataFrame]:
         got: dict[str, pd.DataFrame] = {}
-        ymap = {yahoo_symbol(s): s for s in syms}
+        ymap = {to_yahoo(s): s for s in syms}
         ylist = list(ymap)
         bs = sc["batch_size"]
         for i in range(0, len(ylist), bs):
@@ -181,7 +185,7 @@ def fetch_all(symbols: list[str], cfg: dict, failures: list, stats: dict) -> dic
     stats["stooq_ok"] = 0
     if missing and stooq_key:
         log.info("Stooq fallback for %d tickers", len(missing))
-        for s in missing:
+        for s in filter(on_stooq, missing):
             try:
                 df = _stooq(s, stooq_key, hist_days)
                 if df is not None and len(df):
@@ -203,5 +207,5 @@ def fetch_all(symbols: list[str], cfg: dict, failures: list, stats: dict) -> dic
 
     for s, (df, source, stale) in results.items():
         if not stale:
-            write_json(candle_path("stocks", s), df_to_candles(df, "candle", source))
+            write_json(candle_path(kind, s), df_to_candles(df, "candle", source))
     return results
