@@ -50,10 +50,13 @@ momentum:
 divergence:
   pivot_window: 3                 # a swing low/high must be the lowest/highest of 3 days on each side
   lookback_days: 60               # look for the earlier swing within the last 60 days
-  max_age_days: 5                 # the latest swing must be at most 5 days old (fresh signals only)
+  max_age_days: 10                # the latest swing must be at most 10 days old, and price has not gone beyond it since
   min_separation_days: 5          # the two swings must be at least 5 days apart
   confirm_bars: 1                 # the newest swing needs only 1 day after it (catches fresh bounces)...
   early_bounce_pct: 4             # ...if price has already moved at least 4% away from it
+  rsi_match_days: 2               # RSI may turn up to 2 days before or after price does
+  line_tolerance_range: 0.15      # candles may poke through the line by at most 15% of an average day's range
+  line_tolerance_rsi: 1           # RSI may poke through its line by at most 1 point
   min_rsi_difference: 5           # RSI must differ by at least 5 points between the swings
   regular_bull_max_rsi: 40        # regular bullish: the first RSI low must be below 40 (near oversold)
   regular_bear_min_rsi: 60        # regular bearish: the first RSI high must be above 60 (near overbought)

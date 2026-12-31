@@ -248,50 +248,91 @@ def _pivots(series: pd.Series, k: int, kind: str, min_right: int | None = None, 
     return out
 
 
+def _turning_point(v: np.ndarray, i: int, reach: int, sign: int) -> int | None:
+    """Position of the real low (sign=1) or high (sign=-1) of `v` within `reach` bars of bar `i`.
+    None if `v` keeps going beyond that point, or if it is the newest bar (it may still go further)."""
+    lo, hi = max(1, i - reach), min(len(v) - 1, i + reach + 1)
+    seg = sign * v[lo:hi]
+    if not len(seg) or np.isnan(seg).any():
+        return None
+    j = lo + int(np.argmin(seg))
+    return j if sign * v[j - 1] >= sign * v[j] <= sign * v[j + 1] else None
+
+
+def _line_is_clean(v: np.ndarray, a: int, b: int, sign: int, tol: float) -> bool:
+    """True if nothing between bars a and b sticks out through the straight line a-b by more than `tol`
+    (below a line under lows, above a line over highs)."""
+    line = np.linspace(v[a], v[b], b - a + 1)
+    return bool(np.all(sign * (v[a:b + 1] - line) >= -tol))
+
+
 def _divergences(df: pd.DataFrame, rsi_s: pd.Series, dc: dict, trend_up: bool | None = None) -> list[dict]:
+    """Compare two swings in price with the matching swings in RSI. Both lines must rest on real turning points
+    and may not cut through the candles or the RSI curve in between. Wicks are tried first, then candle bodies."""
     n = len(df)
     k = dc["pivot_window"]
     start = max(0, n - dc["lookback_days"] - 1)
+    reach = dc.get("rsi_match_days", 2)
+    tol_rsi = dc.get("line_tolerance_rsi", 1)
     rsi_v = rsi_s.to_numpy(dtype=float)
-    out: list[dict] = []
-    for kind, col in (("low", "low"), ("high", "high")):
-        price = df[col].to_numpy(dtype=float)
-        piv = [i for i in _pivots(df[col], k, kind, dc.get("confirm_bars", 1), dc.get("early_bounce_pct", 3),
-                                  df["close"].to_numpy(dtype=float)) if i >= start]
-        if len(piv) < 2:
-            continue
-        p2 = piv[-1]
-        if n - 1 - p2 > dc["max_age_days"] or np.isnan(rsi_v[p2]):
-            continue
-        found = None
-        for p1 in reversed(piv[:-1]):
-            if p2 - p1 < dc["min_separation_days"] or np.isnan(rsi_v[p1]):
-                continue
-            dp, dr = price[p2] - price[p1], rsi_v[p2] - rsi_v[p1]
-            if abs(dr) < dc["min_rsi_difference"]:
-                continue
-            needs = dc.get("hidden_needs_trend", True)
-            hid_bull_ok, hid_bear_ok = (not needs or trend_up is True), (not needs or trend_up is False)
-            if kind == "low" and dp < 0 < dr and rsi_v[p1] <= dc.get("regular_bull_max_rsi", 100):
-                found = ("bull_div", dc["regular_points"], "Bullish RSI divergence: price made a lower low but RSI made a "
-                         "higher low. Selling pressure is fading and a reversal up is possible.")
-            elif kind == "low" and dp > 0 > dr and hid_bull_ok:
-                found = ("hidden_bull_div", dc["hidden_points"], "Hidden bullish divergence: price made a higher low "
-                         "while RSI made a lower low. The uptrend is likely to continue.")
-            elif kind == "high" and dp > 0 > dr and rsi_v[p1] >= dc.get("regular_bear_min_rsi", 0):
-                found = ("bear_div", -dc["regular_points"], "Bearish RSI divergence: price made a higher high but RSI "
-                         "made a lower high. Buying pressure is fading and a reversal down is possible.")
-            elif kind == "high" and dp < 0 < dr and hid_bear_ok:
-                found = ("hidden_bear_div", -dc["hidden_points"], "Hidden bearish divergence: price made a lower high "
-                         "while RSI made a higher high. The downtrend is likely to continue.")
-            if found:
-                d1, d2 = df.index[p1].strftime("%Y-%m-%d"), df.index[p2].strftime("%Y-%m-%d")
-                draw = {"t": "div", "side": kind,
-                        "p": [[d1, _r(price[p1], 8)], [d2, _r(price[p2], 8)]],
-                        "r": [[d1, _r(rsi_v[p1], 2)], [d2, _r(rsi_v[p2], 2)]]}
-                out.append(_sig(found[0], "Divergence", found[1], found[2], draw))
+    op, close = df["open"].to_numpy(dtype=float), df["close"].to_numpy(dtype=float)
+    high, low = df["high"].to_numpy(dtype=float), df["low"].to_numpy(dtype=float)
+    prev = np.concatenate([close[:1], close[:-1]])
+    true_range = np.maximum(high, prev) - np.minimum(low, prev)
+    needs = dc.get("hidden_needs_trend", True)
+    hid_bull_ok, hid_bear_ok = (not needs or trend_up is True), (not needs or trend_up is False)
+
+    def classify(kind: str, dp: float, dr: float, first_rsi: float):
+        if kind == "low" and dp < 0 < dr and first_rsi <= dc.get("regular_bull_max_rsi", 100):
+            return ("bull_div", dc["regular_points"], "Bullish RSI divergence: price made a lower low but RSI made a "
+                    "higher low. Selling pressure is fading and a reversal up is possible.")
+        if kind == "low" and dp > 0 > dr and hid_bull_ok:
+            return ("hidden_bull_div", dc["hidden_points"], "Hidden bullish divergence: price made a higher low "
+                    "while RSI made a lower low. The uptrend is likely to continue.")
+        if kind == "high" and dp > 0 > dr and first_rsi >= dc.get("regular_bear_min_rsi", 0):
+            return ("bear_div", -dc["regular_points"], "Bearish RSI divergence: price made a higher high but RSI "
+                    "made a lower high. Buying pressure is fading and a reversal down is possible.")
+        if kind == "high" and dp < 0 < dr and hid_bear_ok:
+            return ("hidden_bear_div", -dc["hidden_points"], "Hidden bearish divergence: price made a lower high "
+                    "while RSI made a higher high. The downtrend is likely to continue.")
+        return None
+
+    def find(kind: str) -> dict | None:
+        sign = 1 if kind == "low" else -1
+        wick = low if kind == "low" else high
+        body = np.minimum(op, close) if kind == "low" else np.maximum(op, close)
+        piv = [i for i in _pivots(df[kind], k, kind, dc.get("confirm_bars", 1), dc.get("early_bounce_pct", 3),
+                                  close) if i >= start]
+        for p2 in reversed(piv):
+            if n - 1 - p2 > dc["max_age_days"]:
                 break
-    return out
+            if np.any(sign * (wick[p2 + 1:] - wick[p2]) < 0):
+                continue  # price already went beyond this swing, so the signal failed
+            r2 = _turning_point(rsi_v, p2, reach, sign)
+            if r2 is None:
+                continue
+            for p1 in reversed([i for i in piv if p2 - i >= dc["min_separation_days"]]):
+                r1 = _turning_point(rsi_v, p1, reach, sign)
+                if r1 is None or r1 >= r2:
+                    continue
+                dr = rsi_v[r2] - rsi_v[r1]
+                if abs(dr) < dc["min_rsi_difference"] or not _line_is_clean(rsi_v, r1, r2, sign, tol_rsi):
+                    continue
+                tol = dc.get("line_tolerance_range", 0.15) * float(np.mean(true_range[p1:p2 + 1]))
+                for v, a, b in ((wick, p1, p2),
+                                (body, _turning_point(body, p1, 1, sign), _turning_point(body, p2, 1, sign))):
+                    if a is None or b is None or not _line_is_clean(v, a, b, sign, tol):
+                        continue
+                    hit = classify(kind, v[b] - v[a], dr, rsi_v[r1])
+                    if hit:
+                        def pt(x, val, nd):
+                            return [df.index[x].strftime("%Y-%m-%d"), _r(val, nd)]
+                        return _sig(hit[0], "Divergence", hit[1], hit[2],
+                                    {"t": "div", "side": kind, "p": [pt(a, v[a], 8), pt(b, v[b], 8)],
+                                     "r": [pt(r1, rsi_v[r1], 2), pt(r2, rsi_v[r2], 2)]})
+        return None
+
+    return [x for x in (find("low"), find("high")) if x]
 
 
 # Signals that mark a possible trade entry (reversal or breakout), shown as "setups" even when the
